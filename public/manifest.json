@@ -1,0 +1,17 @@
+{
+  "name": "Quét Văn Bản Pro",
+  "short_name": "ScanPDF Pro",
+  "description": "Quét văn bản, cắt 4 góc, OCR tiếng Việt, ký tên điện tử và xuất PDF/Word trực tiếp trên trình duyệt.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%232563eb'/%3E%3Cpath d='M56 44h56l24 24v80a10 10 0 0 1-10 10H56a10 10 0 0 1-10-10V54a10 10 0 0 1 10-10z' fill='none' stroke='white' stroke-width='10'/%3E%3Cpath d='M70 96h52M70 122h38' stroke='white' stroke-width='10' stroke-linecap='round'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
