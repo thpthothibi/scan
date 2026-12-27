@@ -51,6 +51,7 @@ function detect(cv,buffer,w,h){
   }
   for(const [low,high] of [[5,15],[14,42],[35,105]]){const m=new cv.Mat();try{cv.Canny(blur,m,low,high,3,true);candidates(m,'OpenCV Canny');}finally{m.delete();}}
   for(const flag of [cv.THRESH_BINARY,cv.THRESH_BINARY_INV]){const m=new cv.Mat();try{cv.threshold(blur,m,0,255,flag|cv.THRESH_OTSU);candidates(m,'OpenCV Otsu');}finally{m.delete();}}
+  try{const m=new cv.Mat();try{const block=Math.max(15,Math.min(51,Math.floor(Math.min(w,h)/8)|1));cv.adaptiveThreshold(blur,m,255,cv.ADAPTIVE_THRESH_GAUSSIAN_C,cv.THRESH_BINARY,block,3);candidates(m,'OpenCV adaptive');}finally{m.delete();}}catch{}
   const ml=aiMask(cv,rgba,gray,w,h);if(ml){try{candidates(ml,'ML segmentation');}finally{ml.delete();}}
   function score(q){
    if(q.some(p=>p.x<2||p.y<2||p.x>w-3||p.y>h-3))return null;
@@ -73,12 +74,17 @@ function detect(cv,buffer,w,h){
    const value=.46*total/4+.23*min+.31*Math.sqrt(area);
    return {value,min,area,contrast:contrast/4};
   }
-  let best=null;
-  for(const candidate of pool){const s=score(candidate.q);if(s&&(!best||s.value>best.value))best={...candidate,...s};}
+  const scored=pool.map(candidate=>({...candidate,...(score(candidate.q)||{value:-1})})).filter(p=>p.value>=.61).sort((a,b)=>b.value-a.value);
+  let best=scored[0];
   if(!best||best.value<.61||best.min<.43)return no;
   // Refuse ambiguous plausible crops, particularly an interior shadow rectangle.
-  const alt=pool.map(p=>({...p,...(score(p.q)||{value:-1})})).filter(p=>p.value>best.value-.035&&p.area>best.area*1.22).sort((a,b)=>b.area-a.area)[0];
+  const alt=scored.filter(p=>p.value>best.value-.035&&p.area>best.area*1.22).sort((a,b)=>b.area-a.area)[0];
   if(alt&&alt.min>=.46)best=alt;
+  // If there are two distinct similarly plausible documents, preserve the whole frame.
+  const bounds=q=>({l:Math.min(...q.map(p=>p.x)),r:Math.max(...q.map(p=>p.x)),t:Math.min(...q.map(p=>p.y)),b:Math.max(...q.map(p=>p.y))});
+  const box=bounds(best.q);
+  const ambiguous=scored.some(p=>{if(p===best||p.value<best.value-.045||p.min<.45)return false;const q=bounds(p.q);const overlap=Math.max(0,Math.min(box.r,q.r)-Math.max(box.l,q.l))*Math.max(0,Math.min(box.b,q.b)-Math.max(box.t,q.t));return overlap/Math.max(1,Math.min(best.area,p.area)*w*h)<.22;});
+  if(ambiguous)return {...no,ambiguous:true,engine:'OpenCV · nhiều vùng giấy'};
   const confidence=clamp(best.value,0,1);
   return {corners:best.q.map(p=>({x:p.x/(w-1),y:p.y/(h-1)})),detected:true,confidence,engine:best.source,edgeSupport:best.min,candidateCount:pool.length};
  }catch(e){return {...no,error:String(e?.message||e)}}

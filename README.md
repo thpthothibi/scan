@@ -1,65 +1,41 @@
-# Quét Văn Bản Pro V4.2 — SafeScan HD
-Nâng cấp trực tiếp từ V4.1, ưu tiên chất lượng tài liệu hành chính và scan bằng camera. Giữ luồng quản lý hồ sơ, chỉnh trang, OCR, ảnh/PDF/Word, ghép/tách PDF và các tiện ích hiện có.
+# Quét Văn Bản Pro V6.1 — Professional Scan
+Bản vá hiệu năng, quản lý bộ nhớ, bảo mật chia sẻ và PWA từ V6.0. Giữ bộ lọc bảo toàn mực, OpenCV, camera, nắn cong sách, PDF/Word, OCR, đồ họa chú thích và kho hồ sơ cũ.
 
+## Cài đặt
+- Sao lưu mã hóa trước khi nâng cấp; đóng mọi tab V6.0 và bản cũ. Không xóa IndexedDB.
+- Giải nén gói Deploy; đưa toàn bộ nội dung lên cùng origin HTTPS (GitHub Pages/Cloudflare Pages) nếu muốn giữ dữ liệu. Cần index.html, sw.js, manifest, icon và **toàn bộ vendor/**; không chỉ tải riêng index.html.
+- Nếu dùng máy tính, thử bằng localhost. Không dùng file://.
+- Tải trang lần đầu online để cài PWA; tài nguyên OCR và HEIC lưu cache khi sử dụng lần đầu. Sau đó hoạt động offline nếu cache còn đủ. Trong điều kiện thiếu tệp vendor, ứng dụng thông báo lỗi thay vì tải mã từ CDN.
 
+## Các lỗi đã sửa
+1. **Kho ảnh**: manifest nhẹ chứa metadata, văn bản OCR, số byte và thumbnail trang đầu; không chuyển tất cả ảnh gốc sang data URL khi khởi động. Manifest V4.1–V6.0 cũ chỉ có khóa trang được đọc tuần tự, không gom tất cả Blob vào RAM, bổ sung metadata không sửa bản ghi ảnh. Mở hồ sơ mới tạo object URL cho Blob; sau khi ghi thành công và đóng hồ sơ, thu hồi object URL không còn sử dụng. Dùng WeakRef theo dõi trang đã lưu, tránh giữ nguồn mạnh ngoài React state. Lưu từng trang thay đổi, duy trì giao dịch kiểm tra revision chống ghi đè tab khác. Khi sao lưu/chia sẻ, chuyển object URL sang ảnh nhúng di động; công cụ PDF đọc từng trang từ kho khi cần. Hình ảnh hồ sơ đang mở vẫn được nạp đầy đủ vào phiên làm việc; không phải phân trang ảnh toàn phần.
+2. **Luồng xử lý**: auditMicroInk/auditMultiScaleInk, recoverLocalInk chạy Web Worker. JPEG hậu kiểm giải mã ở OffscreenCanvas trong Worker khi hỗ trợ; fallback chạy theo cách cũ nếu trình duyệt không hỗ trợ. Giữ bảo toàn nét và xác minh PDF; không giảm độ phân giải mặc định. Một số công đoạn hình học/canvas/nén lossless còn chạy trên luồng chính, Worker vẫn cần bộ nhớ pixel. 
+3. **OCR**: tái sử dụng Worker theo ngôn ngữ; tuần tự hóa tác vụ, giải phóng sau 30 giây không dùng. Giữ các trang đã đọc khi hủy hoặc lỗi; không chèn thông báo lỗi vào nội dung văn bản. Tesseract 5.1.1, core LSTM 5.1.1 và model vie/eng @1.0.0 đóng gói cục bộ. Giữ chỉ số confidence và soát từ nghi ngờ. HEIC 0.0.4 đóng gói cục bộ. Hai script tải chính ghim SHA-384 SRI; kiểm tra SHA-256 các tài nguyên vendor tại vendor/SHA256SUMS-v61.txt. PDF.js cục bộ không fallback CDN. Các file giấy phép đi kèm.
+4. **P2P**: mã phiên sinh từ crypto.getRandomValues, prefix phiên bản mới, mã xác nhận riêng ở máy nhận, nút chấp nhận/từ chối phía gửi. Không gửi dữ liệu chỉ vì có kết nối. Một phiên chỉ gửi một lần; xác nhận nhận từ bên kia mới báo đã nhận. Khung dữ liệu nhận kiểm tra raster data URL. Không đính kèm OCR vào chia sẻ link qua hệ điều hành. Gói .qvb và P2P vẫn chứa ảnh gốc/chữ OCR; cảnh báo rõ, chỉ gửi cho thiết bị đã xác minh mã. Môi giới PeerJS công cộng vẫn cần mạng; không phải xác thực danh tính mật mã đầu-cuối ở tầng ứng dụng. Chia sẻ hồ sơ lớn vẫn cần bộ nhớ cho gói dữ liệu.
+5. **PWA**: dọn cache cũ chỉ đúng tiền tố và phạm vi của app, không đụng cache khác hoặc IndexedDB; OCR/HEIC cache theo nhu cầu.
+6. **Bảo mật hồ sơ**: giữ AES-256 PDF R6, AES-GCM bản sao lưu và kiểm tra xung đột. Nếu không nạp được lớp che thông tin hoặc chữ ký, dừng kết xuất thay vì bỏ qua và xuất ảnh gốc. Bản scan có lớp chú thích không xuất lớp OCR cũ; ảnh gốc vẫn nằm trong kho và bản sao lưu.
+7. **Mã nguồn**: bỏ RC4/MD5 cũ không sử dụng, cập nhật PDF/DOCX creator v6.1, tách hook useDocumentStore quản lý vòng đời lưu/nạp/thu hồi ảnh. App.jsx và các modal còn lớn; chưa tách toàn bộ useExport/useEditorState.
 
-## Rà soát V4.1 và sửa lỗi V4.2
-| Mức | Điểm yếu đã tìm thấy | Khắc phục |
-|---|---|---|
-| P0 | Bộ lọc Tự động/Đậm mực cũ và Tiết kiệm mực có thể xóa nét nhạt | Bộ lọc thích ứng cục bộ; kiểm tra tương phản nét trước/sau, nếu nguy cơ mất nét lớn thì dùng Chữ mờ hoặc ảnh gốc. |
-| P0 | Chụp 1 chạm có thể tải PDF trắng xóa; xuất hồ sơ chưa rà soát | Tắt tự tải PDF với ảnh có cảnh báo nghiêm trọng; xác nhận trước khi xuất hồ sơ có trang nghi ngờ; vẫn lưu ảnh gốc. |
-| P0 | Hai tab dùng bản dữ liệu khác nhau có thể ghi đè | Đọc manifest/trang trong cùng giao dịch, đối chiếu revision khi ghi, từ chối ghi đè bản mới; cảnh báo đỏ và nhắc sao lưu trước khi đóng. |
-| P1 | Tự chụp lặp lại khi giấy vẫn ở nguyên vị trí | Khóa cảnh đã chụp, chỉ mở lại sau khi cảnh thay đổi hoặc mất nhận diện 2 khung; nút Tự chụp cho phép mở khóa thủ công. |
-| P1 | PDF ảnh nguồn nhỏ được render lên độ phân giải lớn tạo ấn tượng HD sai | Nhận diện trường hợp một ảnh phủ trang, không có nội dung vector, tránh nội suy, báo ảnh nguồn có độ phân giải thấp. |
-| P1 | PDF nhiều trang không hủy được | Hủy an toàn trong xử lý tuần tự; không xuất file dở, không thay đổi tài liệu gốc. |
-| P1 | PWA ưu tiên cache cũ, cache GET ngoài phạm vi | Navigation ưu tiên mạng, cache offline phiên bản theo scope và danh sách tài nguyên, không cache tài nguyên ngoài phạm vi. |
-| P2 | Canvas tạm và PDF.js có thể giữ bộ nhớ | Giải phóng canvas đã dùng, cleanup từng trang và destroy PDF khi nhập xong. |
+## Kiểm thử
+- Các test Node cũ (micro ink, scan ultra, scan quality, safety, vision) chạy lại.
+- 200 trang mô phỏng 10 hồ sơ: không có ảnh gốc/processedUrl trong manifest tải lên React state; mở bằng Blob URL; đóng thu hồi URL, xuất PDF từ trang lazy, tạo bản sao lưu portable và giữ metadata.
+- 200 trang mô phỏng 300×420 lưu/xuất đủ, sửa một trang chỉ ghi một bản ghi; kiểm tra xung đột tab, hủy PDF và AES-256 đúng/sai mật khẩu.
+- OCR tiếng Việt thật trên mẫu chữ tổng hợp "VĂN BẢN HÀNH CHÍNH / HỒ SƠ TRƯỜNG HỌC" đọc đúng hai lần, không gọi CDN; một request Worker. Lần chạy có tác vụ song song khoảng 2,77 s và 1,01 s, không phải benchmark di động.
+- P2P dùng mock PeerJS: không gửi khi kết nối hoặc chờ xác nhận, từ chối không gửi, chấp nhận mới gửi, ACK cập nhật trạng thái.
+- 3 trang tổng hợp A4 UHD 2480×3508 qua Hành chính Pro: lần chạy gần nhất 25,4 s, 2.175.784 byte, đủ 3 trang, đúng kích thước. V6.0 từng chạy 38,2 s ở môi trường có tác vụ đồng thời khác; không phải phép so sánh kiểm soát.
+- Chromium bản deploy nhập ảnh, PDF A4, Word, camera file-input giả lập và tách PDF vector. Kết quả trong log tests/*v61-log.txt.
 
-### Nghiệm thu V4.2
-- Bộ đánh giá tương phản phát hiện 100% nét thử bị mất trong ảnh trắng; test browser dùng bộ lọc Tiết kiệm mực gây mất 5760/5760 điểm nét mẫu. Tự dùng Chữ mờ, độ tương phản nét trước lọc 14 mức, sau cứu 34 mức. Đây là bài thử tổng hợp, không phải toàn bộ ảnh thực tế.
-- Hai tab cùng origin: tab thứ hai bị từ chối ghi dữ liệu đã cũ; bản mới không bị ghi đè.
-- PDF đang tạo hủy thành công; không trả tệp dở.
-- Kiểm thử nhận diện 10 cảnh tổng hợp, mã hóa sao lưu, mesh sách; xuất PDF 200 trang tổng hợp 300×420, AES-256 R6 và PDF thực trắng xóa; kiểm thử trình duyệt nhập ảnh 3800×4600, PDF A4 2480×3508, DOCX, camera file-input giả lập và PDF vector.
-- Tự chụp chống trùng dùng heuristic cảnh, chưa nghiệm thu camera thật; nếu đổi trang giống nhau, đưa giấy ra khỏi khung hoặc tắt/bật Tự chụp. Kiểm tra nét sau lọc chỉ áp dụng khi hình học giữ nguyên, không áp dụng cho chế độ nắn cong sách.
-- IndexedDB giữ chung kho V4.1; đóng mọi tab bản cũ trước khi cập nhật. Bảo vệ ghi đè được kiểm thử giữa hai tab V4.2; tab V4.1 chưa có khóa revision. Không xóa dữ liệu website.
-- Dữ liệu còn trên thiết bị dưới dạng bản ghi IndexedDB không mã hóa riêng; dùng sao lưu mã hóa, bảo vệ thiết bị. Dung lượng phụ thuộc bộ nhớ trình duyệt. 200 trang HD trên camera thật/chạy iPhone chưa kiểm thử.
-- Không có thuật toán khôi phục chữ đã bị camera xóa trắng. Cần chụp lại bản thật và đánh giá bằng các tài liệu thực tế. Không bảo đảm tương đương CamScanner.
+## Giới hạn / trước khi dùng rộng
+- Chưa đo RAM vật lý, camera iOS/Android, chưa nghiệm thu 30–50 trang hành chính có dấu đỏ thật hoặc 200 trang UHD. V6.1 giảm ảnh nạp lúc khởi động và tải công việc UI, không đảm bảo không OOM.
+- Một hồ sơ đang mở vẫn giữ nguồn Blob/ảnh mới; PDF lớn, OCR và camera tiêu thụ bộ nhớ. Backup mã hóa và P2P rất lớn có thể cần máy tính. Dữ liệu IndexedDB chưa mã hóa riêng tại chỗ.
+- P2P thử bằng mock, chưa kết nối thật qua mạng PeerJS hai thiết bị. Mã 6 số không đảm bảo danh tính; xác nhận trực tiếp, không gửi hồ sơ mật qua phiên lạ.
+- OCR mẫu tổng hợp không chứng minh độ chính xác trên hồ sơ thực. Dùng ảnh gốc HD và kiểm tra con dấu/chữ ký/chữ nhỏ trước xuất. Không thể phục hồi thông tin đã bị lóa hoặc nhòe mất.
+- Thư mục vendor lớn hơn vì OCR/HEIC cục bộ; PWA chỉ cache các bộ này theo nhu cầu. Chữ ký số PDF gốc không được giữ khi tạo tệp PDF mới.
 
-## Triển khai và sử dụng
-- Bản Deploy.zip: giải nén và đưa **toàn bộ** nội dung lên GitHub Pages/Cloudflare Pages (HTTPS). Không chỉ thay index.html: cần cả vendor/, manifest.webmanifest, sw.js, icon.svg.
-- Mở dist/index.html trực tiếp có thể dùng chỉnh ảnh, nhưng camera, OpenCV Worker, PWA, PDF nhập và mã hóa có giới hạn. Dùng HTTPS hoặc localhost để trải nghiệm đầy đủ.
-- Sao lưu tất cả hồ sơ trước khi cập nhật; cập nhật cùng origin nếu muốn chuyển dữ liệu IndexedDB V4.0. V4.2 tiếp tục dùng kho V4.1 và giữ kho V4.0, không xóa bản cũ. Tránh xóa dữ liệu trình duyệt.
-- Android/Chrome/Edge: cấp quyền camera; ưu tiên chụp ảnh tĩnh độ phân giải cao (ImageCapture nếu được hỗ trợ). iPhone/Safari hoặc khi camera trực tiếp chỉ có khung video: bấm Camera gốc · HD.
-- Khi ảnh trắng xóa: so với ảnh gốc, đổi bộ lọc Chữ mờ · chống trắng xóa; giảm phơi sáng bằng EV nếu thiết bị hỗ trợ; tránh đèn phản chiếu và chụp lại nếu nguồn mất chi tiết. Không có thuật toán phục hồi chính xác chữ không còn trong ảnh.
-- Chọn Hành chính Pro cho tài liệu có dấu đỏ/chữ ký; dùng Khử bóng đổ khi cần; kiểm tra cắt bốn góc, xoay, so sánh ảnh gốc. Kiểm tra các số, dấu tiếng Việt, chữ ký và con dấu trước khi xuất.
-- PDF A4 Ultra HD tối đa 300 PPI (2480×3508 nếu ảnh nguồn đủ nét và lớn). Không nội suy để giả độ nét. Dung lượng tùy nội dung.
-- OCR tiếng Việt cần mạng tải Tesseract.js và dữ liệu ngôn ngữ; HEIC và chia sẻ không dây có thể cần dịch vụ ngoài. Xử lý ảnh và nhận diện giấy OpenCV chạy tại máy, không gửi ảnh đến AI bên ngoài.
-
-## Nâng cấp V4.1
-1. OpenCV.js đóng gói cục bộ, chạy qua Worker; đa ngưỡng Canny/Otsu, đánh giá contour, đa giác/hull, mức hỗ trợ cạnh, nhiều hướng. Mô hình phân loại điểm ảnh ML nhỏ bổ trợ nhận diện giấy, huấn luyện với dữ liệu mô phỏng, không phải AI neural thương mại. Khi thiếu tin cậy, không tự cắt; dùng cắt thủ công.
-2. Chất lượng ảnh đánh giá trong vùng giấy, ưu tiên gradient nét chữ thay vì độ nét nền; cảnh báo thiếu sáng, trắng xóa, lóa, nhòe, chuyển động; tự chụp khi đủ tin cậy. Giảm phơi sáng tùy khả năng camera.
-3. Chuẩn hóa sáng cục bộ nhận biết biên bóng, hạn chế khuếch đại quá mức; bảo toàn mực màu, bảo vệ tương phản của nét chữ nhạt; bộ lọc Chữ mờ · chống trắng xóa. Luôn giữ ảnh gốc.
-4. Làm phẳng hình học trang sách dựa trên đường chữ, chỉ áp dụng mesh khi đủ tin cậy; thử nghiệm, chưa thay thế máy scan sách. 
-5. Worker xử lý tái sử dụng, thực hiện tuần tự, giải phóng canvas tạm; PDF có tiến độ, lưu từng trang theo giao dịch IndexedDB riêng biệt, không ghi lại trang không đổi, lưu nháp phiên scan.
-6. Nén ảnh theo nội dung, JPEG thích ứng, ảnh đen-trắng thực sự có đường nén bit lossless nếu phù hợp; giữ mức chất lượng tối đa đã chọn. 
-7. PDF có mật khẩu AES-256 R6 trên HTTPS/localhost (Web Crypto). Sao lưu mã hóa AES-GCM + PBKDF2 600.000 vòng, kiểm tra sai mật khẩu và sửa đổi. File backup không mã hóa chứa ảnh nguồn và chữ ký. IndexedDB thông thường không được mã hóa riêng; quản lý bảo mật thiết bị và trình duyệt.
-8. Duy trì xuất Word DOCX, OCR, cắt xoay, bố trí CCCD, ký/chú thích, ghép/tách PDF nguyên bản qua pdf-lib. Không bảo toàn chữ ký số khi tạo PDF mới. File sao lưu vẫn có dữ liệu gốc; không dùng để chia sẻ thông tin đã che.
-9. PWA đổi cache V4.2, đồng bộ tài nguyên OpenCV cục bộ. Nếu trình duyệt còn giao diện cũ, tải lại sau khi cập nhật, không xóa dữ liệu lưu trữ.
-
-## Kiểm thử và mức độ sẵn sàng
-- 10 tình huống nhận diện giấy tổng hợp: 8/8 kịch bản có đủ giấy nhận đúng, sai số góc trung bình từng trường hợp 0–1,41 px (400×300); 2/2 trường hợp thiếu mép hoặc không có giấy được từ chối.
-- Chống trắng xóa: cảnh báo ảnh mô phỏng trắng xóa; nét mực nhạt có độ tương phản 12 mức trước lọc, 28 mức sau lọc trong bài thử. Xuất hiện cảnh báo và tự chọn filter chữ mờ khi nhập PDF thực tế có hiện tượng trắng xóa (dữ liệu riêng không kèm trong gói).
-- Mesh sách mô phỏng và mã hóa sao lưu: test đạt; kiểm tra đúng/sai mật khẩu và tệp bị sửa.
-- Chromium qua HTTP: OpenCV thực chạy trong Worker; nhập ảnh 3800×4600, xuất PDF A4 2480×3508, DOCX, đường nhập ảnh camera gốc giả lập, tách PDF vector; không lỗi JavaScript ghi nhận trong bài thử.
-- Kiểm thử 200 trang tổng hợp 300×420 px: lưu 200 trang, chỉnh một trang chỉ ghi một bản ghi, tải lại đủ 200 trang, xuất PDF đủ 200 trang. Kiểm tra bằng PyMuPDF PDF mã hóa AES-256 R6, xác thực đúng/sai mật khẩu.
-- Model ML thử trên dữ liệu mô phỏng; chưa có bộ ảnh thực độc lập đa thiết bị. Không khẳng định độ chính xác ngoài thực tế.
-- Chưa thử camera vật lý Android/iPhone, xác thực OCR thực tế hoặc 200 trang HD liên tục trên điện thoại yếu; không cam kết ngang CamScanner. Nên nghiệm thu với 30–50 ảnh thực (dấu, chữ nhỏ, nền phức tạp, bóng, nghiêng, lóa, sách), sau đó thử 100–200 trang trên thiết bị mục tiêu. Khoảng trống này không được coi là đã kiểm thử.
-- Mẫu PDF lỗi đã nhận: khoảng 98,8% pixel xám >=250 ở bản render; ảnh nội nhúng 877×1240 và không có lớp text. Không thể kết luận chắc chắn nguyên nhân ở camera hay bộ lọc từ PDF đã xử lý.
-
-## Mã nguồn / build
-```
+## Phát triển
 npm ci
 npm run build
 npm run dev -- --host 127.0.0.1 --port 8772
-```
-Thư mục dist/ là sản phẩm build. Node: chạy `node tests/scan-quality.test.mjs` và `node tests/vision-v41.test.mjs`. Bài thử trình duyệt dùng Python, Playwright, Pillow và PyMuPDF cùng Chromium; đặt CHROMIUM_PATH, QVB_URL tùy máy. Bài thử batch dùng qa.html, Vite port 8772. Chỉ qa.html ở mã nguồn phát triển, không có trong bản deploy. Model tái huấn luyện bằng tests/train-paper-model.mjs. Mã nguồn và logs được cung cấp trong bản đầy đủ.
+Các test Node tests/*.test.mjs; test Python Playwright, Chromium, Pillow, PyMuPDF với CHROMIUM_PATH và QVB_URL; qa.html và qa-share.html chỉ cho phát triển, không đưa lên hosting.
+- Bài thử manifest V6.0 mô phỏng: ảnh gốc giữ nguyên từng byte, không ghi lại trang khi nâng cấp metadata; kiểm tra fail-closed khi lớp che thông tin bị lỗi.
+- PWA môi trường production: cache V6.0 cùng phạm vi được xóa, cache phạm vi khác giữ nguyên; tải lại dashboard rồi mở ảnh blob, đóng, sao lưu đầy đủ thành công. Smoke test production cuối không ghi nhận JavaScript error trong luồng kiểm thử.
