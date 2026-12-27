@@ -1,0 +1,19 @@
+{
+  "name": "Quét Văn Bản Pro — Scan PDF & OCR",
+  "short_name": "Quét Văn Bản Pro",
+  "description": "Quét tài liệu chuẩn A4, nhận dạng chữ tiếng Việt (OCR), ghép/tách PDF và xuất Word trực tiếp trên trình duyệt.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
