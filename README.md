@@ -1,42 +1,48 @@
-# Quét Văn Bản Pro (v2.9.0 — Bản Hoàn Thiện)
+# Quét Văn Bản Pro (v3.0.0 — Chuẩn CamScanner Pro)
 
-Ứng dụng web quét tài liệu chuẩn A4, nhận dạng chữ tiếng Việt (OCR), ghép/tách PDF và xuất Word hoạt động trực tiếp trên trình duyệt, không thu thập dữ liệu lên máy chủ ngoài.
+Ứng dụng web chụp ảnh quét tài liệu, tạo tệp PDF chuyên nghiệp chuẩn **CamScanner**, nhận dạng chữ tiếng Việt (OCR), ghép/tách PDF và xuất Word — chạy trực tiếp trên trình duyệt, không tải dữ liệu lên máy chủ ngoài.
 
-## Các nâng cấp & sửa lỗi đã hoàn thiện trong phiên bản 2.9.0
+## Tính năng chụp ảnh & tạo PDF chuẩn CamScanner (v3.0.0)
 
-1. **Nhập & Đọc tệp PDF thật (`PDF.js`):**
-   - Kết xuất thực tế tất cả các trang từ tệp `.pdf` người dùng tải lên (thay thế hoàn toàn bản giả lập ảnh mẫu trước đây).
-   - Tự động trích xuất sẵn lớp văn bản tiếng Việt và tọa độ dòng (`bbox`) có trong PDF gốc.
-   - Bổ sung nút **"+ Nạp tệp PDF từ máy"** trực tiếp ngay trong **Bộ công cụ PDF** (Ghép PDF, Tách PDF, Cắt ghép PDF).
-2. **Searchable PDF giữ nguyên 100% dấu Tiếng Việt Unicode:**
-   - Nhúng font Type0 `/Identity-H` kèm bảng ánh xạ `/ToUnicode` CMap chuẩn Adobe và mã hóa chuỗi `UTF-16BE`, giúp tìm kiếm (`Ctrl+F`) và sao chép tiếng Việt có dấu chính xác trên Chrome, Edge, Firefox, Adobe Reader...
-   - Định vị lớp chữ ẩn khớp theo tọa độ dòng (`ocrLines`) thực tế trên trang ảnh.
-3. **Lưu trữ cục bộ dung lượng lớn bằng `IndexedDB`:**
-   - Chuyển từ `localStorage` (giới hạn 5 MB) sang `IndexedDB` (hỗ trợ hàng trăm MB – GB trên trình duyệt), tự động chuyển tiếp dữ liệu cũ không lo mất trang quét khi F5.
-4. **Kính lúp phóng đại 2.8× thực tế khi cắt 4 góc:**
-   - Hiển thị ô kính lúp Canvas phóng đại trực tiếp vùng ảnh quanh góc/cạnh đang kéo kèm tâm ngắm chữ thập (`+`).
-5. **Chia sẻ không dây P2P & Mã QR thật (`WebRTC PeerJS` + `QRCode`):**
-   - Tạo mã QR chuẩn ISO quét được thật bằng điện thoại / Zalo.
-   - Truyền tài liệu trực tiếp giữa 2 thiết bị qua mã 6 chữ số (WebRTC DataChannel), quét mã QR lấy trực tiếp văn bản OCR offline, hoặc xuất/nhập gói `.qvb.json`.
-6. **Hoàn thiện toàn bộ logic OCR & Xuất Word:**
-   - Nối đầy đủ thuật toán tiền xử lý ảnh trên Canvas cho 3 tùy chọn: **Căn thẳng chữ nghiêng nhẹ (±6°)**, **Cân bằng vùng sáng tối cục bộ**, **Giảm nhiễu hạt giấy 3×3**.
-   - Nối `Bố cục nhận dạng` vào `tessedit_pageseg_mode` (PSM 3 / 6 / 11) của Tesseract, thêm nút **Đọc kỹ toàn bộ trang**.
-   - Xuất Word tự động dựng bảng `<table>` có viền khi phát hiện cấu trúc bảng/hàng hoặc chia 2 cột văn bản, hỗ trợ tự động chạy OCR cho trang chưa đọc chữ trước khi xuất Word.
-   - Tách riêng thuật toán bộ lọc **Tự động** (cân bằng histogram tự nhiên) và **Tài liệu rõ** (làm trắng nền giấy).
-   - Giải mã thật định dạng ảnh `.tif/.tiff` (kể cả TIFF nhiều trang) và `.heic/.heif`.
-7. **Chuẩn hóa PWA & Biên dịch sẵn Tailwind CSS:**
-   - Loại bỏ script runtime `cdn.tailwindcss.com`, tích hợp sẵn CSS đã biên dịch, `manifest.webmanifest`, `sw.js` và `icon.svg`.
+### 1. Camera Studio 5 chế độ chụp chuyên nghiệp
+- **Tài liệu (Single):** Dò 4 góc trực tiếp, vòng tiến trình tự chụp khi giữ yên máy, tùy chọn *1 chạm tải PDF A4*.
+- **Hàng loạt (Batch):** Chụp liên tục nhiều trang kèm thanh **cuộn phim xem lại (Filmstrip Drawer)** để xoay/xóa từng ảnh ngay trong camera trước khi nhấn *Xong*.
+- **Sách (2 trang):** Vạch chia gáy sách ở giữa màn hình, chọn hướng đọc `Trái → Phải` / `Phải → Trái`. 1 lần bấm chụp tự tách đôi thành 2 trang A4 và làm phẳng bóng tối gáy sách.
+- **Thẻ CCCD (2 mặt):** Khung chuẩn ISO `85.6 × 54 mm`, quy trình chụp 2 bước Mặt trước → Mặt sau, tự ghép cân đối lên 1 trang A4 kèm tùy chọn dấu mờ bảo vệ.
+- **Bảng trắng / Slide:** Tự động kích hoạt bộ lọc khử nền bảng, nổi bật nét bút dạ.
+- **Điều khiển camera chuyên nghiệp:** Đèn Flash (Torch), Zoom (`1× / 1.5× / 2×`), lưới căn chỉnh `3×3`, **thước cân bằng góc nghiêng (`Spirit Level`)**, **hẹn giờ chụp (`0s / 3s / 5s`)**, chạm lấy nét (`Tap-to-Focus`), thanh chọn nhanh bộ lọc trực tiếp & âm thanh/hiệu ứng nháy màn trập.
+
+### 2. Xử lý ảnh & Bộ lọc màu nâng cao
+- **13 bộ lọc chuyên dụng**, bổ sung 3 bộ lọc chuẩn CamScanner:
+  - **Khử bóng đổ (`shadow_free`):** Phân chia lưới chiếu sáng đa tỷ lệ để xóa bóng tay/điện thoại, giữ nguyên màu con dấu đỏ & chữ ký xanh.
+  - **Đen trắng nét (`bw_pro`):** Thuật toán ngưỡng thích ứng **Bradley-Roth Integral Image** cho nét chữ sắc mịn chuẩn máy photocopy.
+  - **Tiết kiệm mực (`eco_print`):** Nền trắng tinh, giảm độ đậm mực khi in số lượng lớn.
+- **Tách đôi trang sách** ngay trong trình chỉnh sửa cho mọi ảnh trang đôi.
+- **Xóa ngón tay / Vết bẩn thông minh** trong công cụ Chú thích (tự lấy mẫu màu nền giấy xung quanh vùng quét để phủ hòa trộn tự nhiên).
+
+### 3. Xuất PDF chuyên nghiệp & Bảo mật 128-bit thật
+- **Đầy đủ khổ giấy chuẩn:** `A4`, `A3`, `A5`, `B5`, `Letter`, `Legal`, theo từng trang hoặc giữ khổ gốc.
+- **Hướng giấy** (`Tự động / Dọc / Ngang`), **Căn lề in văn phòng** (`0 mm / 8 mm / 15 mm / 22 mm`), chế độ `Vừa khung (không cắt mép)` / `Lấp đầy`.
+- **Đánh số trang linh hoạt** (Góc phải dưới / Giữa dưới / Góc phải trên, 3 định dạng), Đầu trang & Chân trang.
+- **Nén ảnh & Ước tính dung lượng trực tiếp:** 5 mức chất lượng (từ `Siêu nhẹ 100 PPI` gửi Zalo/Email đến `MAX`), kèm thanh trượt tùy chỉnh JPEG `40%–96%`.
+- **Mật khẩu bảo vệ PDF (Mã hóa RC4 128-bit thật chuẩn ISO 32000-1 V=2, R=3):** Mở bằng Adobe Reader / Chrome / Edge sẽ hỏi mật khẩu thật.
+- **Xem trước & In PDF trực tiếp (`PdfPreviewModal`)** mô phỏng đúng lề trắng, tỷ lệ khổ giấy & số trang.
+- **Xuất Ảnh dài liền mạch (`.jpg`)** nối dọc toàn bộ các trang thành 1 ảnh duy nhất để chia sẻ nhanh qua Zalo/Facebook.
+- **Searchable PDF giữ 100% dấu tiếng Việt Unicode** (font Type0 `/Identity-H` + `/ToUnicode` CMap `UTF-16BE`).
+
+### 4. Các tính năng nền tảng giữ nguyên từ v2.9.0
+- Đọc & nhập tệp PDF thật bằng `PDF.js` (giữ sẵn lớp chữ tiếng Việt & tọa độ dòng).
+- Lưu trữ cục bộ dung lượng lớn bằng `IndexedDB`.
+- Kính lúp phóng đại `2.8×` khi cắt 4 góc.
+- Chia sẻ không dây WebRTC P2P & Mã QR chuẩn ISO thật (hỗ trợ cả QR văn bản offline & gói `.qvb.json`).
+- Tiền xử lý OCR đầy đủ (căn thẳng ±6°, cân bằng sáng, lọc trung vị 3×3) & dựng bảng/2 cột khi xuất Word.
+- Giải mã ảnh `.tif/.tiff` nhiều trang & `.heic/.heif`, chuẩn hóa PWA.
 
 ---
 
 ## Cách sử dụng & Triển khai
-
-### 1. Chạy ngay hoặc triển khai trực tiếp (Cloudflare Pages / GitHub Pages)
-Thư mục `dist/` (hoặc gói `Quet-Van-Ban-Pro-Deploy.zip`) đã chứa sẵn bản build hoàn chỉnh:
-- Mở trực tiếp tệp `dist/index.html` trên trình duyệt để dùng ngay, hoặc
-- Kéo thả tệp `Quet-Van-Ban-Pro-Deploy.zip` (hoặc thư mục `dist/`) lên **Cloudflare Pages → Direct Upload** / **GitHub Pages**.
-
-### 2. Chỉnh sửa mã nguồn (Chế độ lập trình viên)
+- Mở trực tiếp `dist/index.html` hoặc kéo thả `Quet-Van-Ban-Pro-Deploy.zip` lên **Cloudflare Pages → Direct Upload** / **GitHub Pages**.
+- Chế độ lập trình viên:
 ```bash
 npm install
 npm run dev

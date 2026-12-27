@@ -545,9 +545,10 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
     }
 
     let illumGrid = null;
-    const gw = 24;
-    const gh = 32;
-    if (flattenBook) {
+    const isShadowFree = filter === 'shadow_free';
+    const gw = isShadowFree ? 32 : 24;
+    const gh = isShadowFree ? 42 : 32;
+    if (flattenBook || isShadowFree) {
       illumGrid = new Float32Array(gw * gh);
       const cw = w / gw;
       const ch = h / gh;
@@ -557,30 +558,47 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
           const xEnd = Math.min(w, Math.ceil((gx + 1) * cw));
           const yStart = Math.floor(gy * ch);
           const yEnd = Math.min(h, Math.ceil((gy + 1) * ch));
-          let maxL = 120;
-          let sumL = 0;
-          let cnt = 0;
           const sx = Math.max(1, Math.floor((xEnd - xStart) / 6));
           const sy = Math.max(1, Math.floor((yEnd - yStart) / 6));
-          for (let yy = yStart; yy < yEnd; yy += sy) {
-            for (let xx = xStart; xx < xEnd; xx += sx) {
-              const p = (yy * w + xx) * 4;
-              const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-              if (l > maxL) maxL = l;
-            }
-          }
-          const thresh = maxL * 0.85;
-          for (let yy = yStart; yy < yEnd; yy += sy) {
-            for (let xx = xStart; xx < xEnd; xx += sx) {
-              const p = (yy * w + xx) * 4;
-              const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
-              if (l >= thresh) {
-                sumL += l;
-                cnt++;
+          if (isShadowFree) {
+            const vals = [];
+            for (let yy = yStart; yy < yEnd; yy += sy) {
+              for (let xx = xStart; xx < xEnd; xx += sx) {
+                const p = (yy * w + xx) * 4;
+                vals.push(0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]);
               }
             }
+            if (vals.length > 0) {
+              vals.sort((a, b) => a - b);
+              const p90 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.9))];
+              illumGrid[gy * gw + gx] = Math.max(85, p90);
+            } else {
+              illumGrid[gy * gw + gx] = 235;
+            }
+          } else {
+            let maxL = 120;
+            let sumL = 0;
+            let cnt = 0;
+            for (let yy = yStart; yy < yEnd; yy += sy) {
+              for (let xx = xStart; xx < xEnd; xx += sx) {
+                const p = (yy * w + xx) * 4;
+                const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+                if (l > maxL) maxL = l;
+              }
+            }
+            const thresh = maxL * 0.85;
+            for (let yy = yStart; yy < yEnd; yy += sy) {
+              for (let xx = xStart; xx < xEnd; xx += sx) {
+                const p = (yy * w + xx) * 4;
+                const l = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+                if (l >= thresh) {
+                  sumL += l;
+                  cnt++;
+                }
+              }
+            }
+            illumGrid[gy * gw + gx] = cnt > 0 ? Math.max(115, sumL / cnt) : 235;
           }
-          illumGrid[gy * gw + gx] = cnt > 0 ? Math.max(115, sumL / cnt) : 235;
         }
       }
       const smoothed = new Float32Array(gw * gh);
@@ -601,6 +619,29 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
       }
       illumGrid = smoothed;
     }
+
+    // Bradley-Roth integral image adaptive thresholding for 'bw' and 'bw_pro'
+    let integral = null;
+    if (filter === 'bw' || filter === 'bw_pro') {
+      const iw = w + 1;
+      integral = new Float64Array(iw * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        const rowOff = (y + 1) * iw;
+        const prevOff = y * iw;
+        for (let x = 0; x < w; x++) {
+          const p = (y * w + x) * 4;
+          rowSum += 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+          integral[rowOff + x + 1] = integral[prevOff + x + 1] + rowSum;
+        }
+      }
+    }
+    const adaptiveWin = Math.max(15, Math.round(Math.min(w, h) / (filter === 'bw_pro' ? 28 : 22)));
+    const adaptiveHalf = Math.floor(adaptiveWin / 2);
+    const adaptiveT =
+      filter === 'bw_pro'
+        ? 0.08 + (intensity - 0.6) * 0.06
+        : 0.11 + (intensity - 0.6) * 0.08;
 
     const autoRange = Math.max(40, autoWhite - autoBlack);
 
@@ -626,7 +667,10 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
             illumGrid[gy0 * gw + gx1] * fx * (1 - fy) +
             illumGrid[gy1 * gw + gx0] * (1 - fx) * fy +
             illumGrid[gy1 * gw + gx1] * fx * fy;
-          const gain = Math.min(1.65, 246 / Math.max(115, bgEst));
+          const targetWhite = isShadowFree ? 248 : 246;
+          const gainCap = isShadowFree ? 2.1 : 1.65;
+          const gainMin = isShadowFree ? 85 : 115;
+          const gain = Math.min(gainCap, targetWhite / Math.max(gainMin, bgEst));
           r = Math.min(255, r * gain);
           g = Math.min(255, g * gain);
           b = Math.min(255, b * gain);
@@ -645,6 +689,19 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
           r = avg + (r - avg) * autoSatBoost;
           g = avg + (g - avg) * autoSatBoost;
           b = avg + (b - avg) * autoSatBoost;
+        } else if (filter === 'shadow_free') {
+          // Illumination division already neutralized shadows while keeping red stamps & blue ink vivid
+          const boost = 1 + 0.18 * intensity;
+          r = (r - 128) * boost + 128;
+          g = (g - 128) * boost + 128;
+          b = (b - 128) * boost + 128;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (lum > 228) {
+            const t = Math.min(1, ((lum - 228) / 27) * intensity);
+            r = r + (255 - r) * t;
+            g = g + (255 - g) * t;
+            b = b + (255 - b) * t;
+          }
         } else if (filter === 'magic') {
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
           if (lum > 178 - 18 * intensity) {
@@ -653,15 +710,42 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
             g = g + (255 - g) * whiten;
             b = b + (255 - b) * whiten;
           } else {
-            const boost = 1 + 0.32 * intensity;
+            const boost = 1 + 0.34 * intensity;
             r = (r - 128) * boost + 128;
             g = (g - 128) * boost + 128;
             b = (b - 128) * boost + 128;
           }
-        } else if (filter === 'bw') {
+        } else if (filter === 'bw' || filter === 'bw_pro') {
+          const iw = w + 1;
+          const x1 = Math.max(0, x - adaptiveHalf);
+          const y1 = Math.max(0, y - adaptiveHalf);
+          const x2 = Math.min(w - 1, x + adaptiveHalf);
+          const y2 = Math.min(h - 1, y + adaptiveHalf);
+          const area = Math.max(1, (x2 - x1 + 1) * (y2 - y1 + 1));
+          const sum =
+            integral[(y2 + 1) * iw + (x2 + 1)] -
+            integral[y1 * iw + (x2 + 1)] -
+            integral[(y2 + 1) * iw + x1] +
+            integral[y1 * iw + x1];
+          const localMean = sum / area;
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          const thresh = 165 - (intensity - 1) * 22;
-          r = g = b = lum > thresh ? 255 : Math.max(0, (lum / thresh) * 90);
+          if (filter === 'bw_pro') {
+            const isInk = lum < localMean * (1 - adaptiveT) && lum < 215;
+            r = g = b = isInk ? 0 : 255;
+          } else {
+            const v = lum < localMean * (1 - adaptiveT) ? Math.max(0, (lum / Math.max(1, localMean)) * 65) : 255;
+            r = g = b = v;
+          }
+        } else if (filter === 'eco_print') {
+          // Push paper background to pure white and lift dark ink to crisp dark gray to save toner/ink
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (lum > 185 - 12 * intensity) {
+            r = g = b = 255;
+          } else {
+            const norm = Math.max(0, Math.min(1, lum / 185));
+            const gray = 55 + norm * 85;
+            r = g = b = Math.min(255, gray + (1 - norm) * 20 * (intensity - 0.6));
+          }
         } else if (filter === 'gray') {
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
           const boost = 1 + 0.18 * intensity;
@@ -1034,4 +1118,132 @@ export async function preprocessImageForOcr(sourceUrl, options = {}) {
   }
 
   return canvas.toDataURL('image/jpeg', 0.94);
+}
+
+/**
+ * Splits a double-page book spread photo into 2 separate pages (left & right).
+ */
+export async function splitBookSpreadDataUrl(sourceUrl, splitRatio = 0.5, rightToLeft = false) {
+  const img = await loadImage(sourceUrl);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const ratio = Math.min(0.75, Math.max(0.25, splitRatio));
+  const midX = Math.round(w * ratio);
+  const spineTrim = Math.max(0, Math.round(w * 0.008));
+
+  const leftW = Math.max(64, midX - spineTrim);
+  const leftCv = document.createElement('canvas');
+  leftCv.width = leftW;
+  leftCv.height = h;
+  leftCv.getContext('2d').drawImage(img, 0, 0, leftW, h, 0, 0, leftW, h);
+
+  const rightX = Math.min(w - 64, midX + spineTrim);
+  const rightW = Math.max(64, w - rightX);
+  const rightCv = document.createElement('canvas');
+  rightCv.width = rightW;
+  rightCv.height = h;
+  rightCv.getContext('2d').drawImage(img, rightX, 0, rightW, h, 0, 0, rightW, h);
+
+  const leftUrl = leftCv.toDataURL('image/jpeg', 0.92);
+  const rightUrl = rightCv.toDataURL('image/jpeg', 0.92);
+  return rightToLeft ? [rightUrl, leftUrl] : [leftUrl, rightUrl];
+}
+
+/**
+ * Composes front & back ID card / CCCD images onto a crisp A4 portrait canvas (1240×1754)
+ * preserving each image's aspect ratio with optional diagonal security watermark.
+ */
+export async function composeIdCardA4(frontUrl, backUrl, watermarkText = '') {
+  const cv = document.createElement('canvas');
+  cv.width = 1240;
+  cv.height = 1754;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  const boxW = 780;
+  const boxH = 492;
+  const left = (cv.width - boxW) / 2;
+
+  const drawFittedCard = async (url, topY) => {
+    try {
+      const img = await loadImage(url);
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const scale = Math.min(boxW / iw, boxH / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const dx = left + (boxW - dw) / 2;
+      const dy = topY + (boxH - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(dx, dy, dw, dh);
+    } catch {}
+  };
+
+  if (frontUrl) await drawFittedCard(frontUrl, 260);
+  if (backUrl) await drawFittedCard(backUrl, 920);
+
+  if (watermarkText && watermarkText.trim()) {
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    ctx.fillStyle = '#dc2626';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.translate(cv.width / 2, cv.height / 2);
+    ctx.rotate(-Math.PI / 6);
+    ctx.fillText(watermarkText.trim(), 0, -140);
+    ctx.fillText(watermarkText.trim(), 0, 220);
+    ctx.restore();
+  }
+
+  return cv.toDataURL('image/jpeg', 0.92);
+}
+
+/**
+ * Stitches multiple document pages vertically into one continuous long JPEG image (CamScanner Long Image).
+ */
+export async function buildLongImageBlob(pages, options = {}) {
+  const { targetWidth = 1240, gap = 14, jpegQuality = 0.88 } = options;
+  if (!pages || !pages.length) throw new Error('Không có trang nào để ghép ảnh dài.');
+
+  const rendered = [];
+  let totalH = gap;
+  for (const pg of pages) {
+    const cv = await renderProcessedPage(pg, targetWidth);
+    const scaledH = Math.round((cv.height / Math.max(1, cv.width)) * targetWidth);
+    rendered.push({ cv, scaledH });
+    totalH += scaledH + gap;
+  }
+
+  // Clamp canvas height within browser safe limits (16,000px)
+  const scaleFactor = totalH > 16000 ? 16000 / totalH : 1;
+  const outW = Math.max(320, Math.round(targetWidth * scaleFactor));
+  const outH = Math.max(320, Math.round(totalH * scaleFactor));
+  const scaledGap = Math.max(2, Math.round(gap * scaleFactor));
+
+  const outCv = document.createElement('canvas');
+  outCv.width = outW;
+  outCv.height = outH;
+  const ctx = outCv.getContext('2d');
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 0, outW, outH);
+
+  let y = scaledGap;
+  for (const item of rendered) {
+    const drawH = Math.max(16, Math.round(item.scaledH * scaleFactor));
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, y, outW, drawH);
+    ctx.drawImage(item.cv, 0, y, outW, drawH);
+    y += drawH + scaledGap;
+  }
+
+  return new Promise((resolve, reject) => {
+    outCv.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Không xuất được ảnh dài'))),
+      'image/jpeg',
+      jpegQuality
+    );
+  });
 }

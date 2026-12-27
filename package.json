@@ -1,7 +1,7 @@
 {
   "name": "quet-van-ban-pro",
   "private": true,
-  "version": "2.9.0",
+  "version": "3.0.0",
   "type": "module",
   "description": "Quét Văn Bản Pro — Ứng dụng quét tài liệu A4, nhận dạng chữ tiếng Việt (OCR) và bộ công cụ PDF/Word chạy trực tiếp trên trình duyệt",
   "scripts": {

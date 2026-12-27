@@ -1,9 +1,11 @@
-const CACHE_NAME = 'quet-van-ban-pro-v2.9';
+const CACHE_NAME = 'quet-van-ban-pro-v3.0';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
+  './vendor/pdf.min.mjs',
+  './vendor/pdf.worker.min.mjs',
 ];
 
 self.addEventListener('install', (event) => {

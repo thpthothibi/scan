@@ -4,11 +4,14 @@ export const IDB_STORE = 'app_state';
 
 export const FILTERS = [
   { id: 'auto', name: 'Tự động', desc: 'Cân bằng trắng & tương phản thông minh' },
-  { id: 'magic', name: 'Tài liệu rõ', desc: 'Làm trắng nền giấy, nổi bật chữ & dấu' },
+  { id: 'magic', name: 'Màu kỳ diệu', desc: 'Tăng sắc nét chữ, con dấu & làm trắng nền kiểu CamScanner' },
+  { id: 'shadow_free', name: 'Khử bóng đổ', desc: 'Xóa bóng tay/điện thoại, giữ chữ & màu tự nhiên' },
+  { id: 'bw_pro', name: 'Đen trắng nét', desc: 'Ngưỡng cục bộ siêu nét, khử bóng chuẩn photocopy' },
+  { id: 'eco_print', name: 'Tiết kiệm mực', desc: 'Nền trắng tinh, giảm độ đậm mực khi in số lượng lớn' },
   { id: 'original', name: 'Gốc', desc: 'Giữ nguyên màu ảnh gốc' },
   { id: 'vivid', name: 'Sống động', desc: 'Tăng màu tươi & tương phản' },
   { id: 'gray', name: 'Thang xám', desc: 'Chuyển xám cân bằng độ nét' },
-  { id: 'bw', name: 'Đen trắng', desc: 'Đen trắng sắc nét chuẩn in' },
+  { id: 'bw', name: 'Đen trắng', desc: 'Đen trắng thích ứng sắc nét chuẩn in' },
   { id: 'whiteboard', name: 'Bảng trắng', desc: 'Khử nền bảng, nổi nét bút dạ' },
   { id: 'photo', name: 'Ảnh chụp', desc: 'Cân bằng sáng tự nhiên cho ảnh' },
   { id: 'lighten', name: 'Sáng nền', desc: 'Khử bóng mờ, sáng đều trang' },
@@ -16,10 +19,29 @@ export const FILTERS = [
 ];
 
 export const PDF_QUALITIES = [
+  { id: 'tiny', label: 'Siêu nhẹ · 100 PPI (gửi nhanh Zalo/Email)', jpegQuality: 0.52, maxDim: 960 },
   { id: 'eco', label: 'Tiết kiệm · 150 PPI', jpegQuality: 0.65, maxDim: 1240 },
   { id: 'hd', label: 'HD · 225 PPI', jpegQuality: 0.82, maxDim: 1860 },
   { id: 'uhd', label: 'Ultra HD · 300 PPI', jpegQuality: 0.92, maxDim: 2480 },
   { id: 'max', label: 'MAX · giữ độ phân giải đã xử lý', jpegQuality: 0.96, maxDim: 4096 },
+];
+
+export const PDF_PAGE_SIZES = [
+  { id: 'a4', label: 'A4 (210 × 297 mm)', ptW: 595.28, ptH: 841.89 },
+  { id: 'a3', label: 'A3 (297 × 420 mm)', ptW: 841.89, ptH: 1190.55 },
+  { id: 'a5', label: 'A5 (148 × 210 mm)', ptW: 419.53, ptH: 595.28 },
+  { id: 'b5', label: 'B5 (176 × 250 mm)', ptW: 498.90, ptH: 708.66 },
+  { id: 'letter', label: 'Letter (216 × 279 mm)', ptW: 612, ptH: 792 },
+  { id: 'legal', label: 'Legal (216 × 356 mm)', ptW: 612, ptH: 1008 },
+  { id: 'per_page', label: 'Theo thiết lập từng trang', ptW: 595.28, ptH: 841.89 },
+  { id: 'original', label: 'Giữ khổ gốc của ảnh', ptW: 595.28, ptH: 841.89 },
+];
+
+export const PDF_MARGINS = [
+  { id: 'none', label: 'Không lề (0 mm · Tràn trang)', pt: 0 },
+  { id: 'narrow', label: 'Lề hẹp (8 mm)', pt: 22.68 },
+  { id: 'normal', label: 'Lề chuẩn văn phòng (15 mm)', pt: 42.52 },
+  { id: 'wide', label: 'Lề rộng đóng gáy (22 mm)', pt: 62.36 },
 ];
 
 export const ACCENTS = [

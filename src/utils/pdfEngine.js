@@ -1,5 +1,6 @@
-import { PDF_QUALITIES, uid } from '../constants.js';
+import { PDF_MARGINS, PDF_PAGE_SIZES, PDF_QUALITIES, uid } from '../constants.js';
 import { detectDocumentCorners, renderProcessedPage } from './imageProcessing.js';
+import { createPdfEncryptor } from './pdfEncrypt.js';
 
 let pdfJsPromise = null;
 
@@ -226,48 +227,143 @@ end`;
 }
 
 /**
- * Builds a PDF 1.4 Blob with full Vietnamese Unicode Searchable PDF invisible text layer (`3 Tr`).
+ * Estimates final PDF file size in KB based on page count, resolution, and JPEG quality.
+ */
+export function estimatePdfSizeKB(pages, qualityId = 'hd', customJpegQuality = null) {
+  const quality = PDF_QUALITIES.find((q) => q.id === qualityId) || PDF_QUALITIES[2] || PDF_QUALITIES[0];
+  const jq = typeof customJpegQuality === 'number' ? customJpegQuality : quality.jpegQuality;
+  const count = Math.max(1, pages?.length || 1);
+  // Empirical compressed scan page size heuristic (KB/page)
+  const scaleRatio = (quality.maxDim / 1860) ** 1.45;
+  const qualityRatio = Math.pow(jq / 0.82, 1.85);
+  const perPageKB = Math.max(24, Math.min(2400, 145 * scaleRatio * qualityRatio));
+  return Math.round(perPageKB * count + 18);
+}
+
+/**
+ * Resolves exact PDF page dimensions in points (pt) for any page size & orientation setting.
+ */
+export function resolvePdfPageDims(imgW, imgH, pdfSizeMode = 'a4', orientation = 'auto', pageSizePref = 'a4') {
+  const isImgLandscape = imgW > imgH;
+  const effectiveMode = pdfSizeMode === 'per_page' ? (pageSizePref === 'original' ? 'original' : 'a4') : pdfSizeMode;
+
+  if (effectiveMode === 'original') {
+    const baseW = 595.28;
+    const ratio = baseW / Math.max(1, imgW);
+    return { ptW: baseW, ptH: Math.max(100, imgH * ratio) };
+  }
+
+  const preset = PDF_PAGE_SIZES.find((s) => s.id === effectiveMode) || PDF_PAGE_SIZES[0];
+  let ptW = preset.ptW;
+  let ptH = preset.ptH;
+
+  const wantLandscape =
+    orientation === 'landscape' || (orientation === 'auto' && isImgLandscape);
+  if (wantLandscape && ptW < ptH) {
+    [ptW, ptH] = [ptH, ptW];
+  } else if (orientation === 'portrait' && ptW > ptH) {
+    [ptW, ptH] = [ptH, ptW];
+  }
+  return { ptW, ptH };
+}
+
+function formatPageNumLabel(format, idx, total) {
+  const n = idx + 1;
+  if (format === '{n} / {t}') return `${n} / ${total}`;
+  if (format === '- {n} -') return `- ${n} -`;
+  return `Trang ${n} / ${total}`;
+}
+
+/**
+ * Builds a professional PDF 1.4 Blob with:
+ * - Full page sizes (A4, A3, A5, B5, Letter, Legal, Original) & Orientation (Auto/Portrait/Landscape)
+ * - Safe office print margins (0 / 8 / 15 / 22 mm) & Fit mode (contain / cover)
+ * - Custom page numbering, header/footer overlays
+ * - Full Vietnamese Unicode Searchable PDF invisible text layer (`3 Tr`) aligned to image draw rect
+ * - Optional real RC4 128-bit password encryption (ISO 32000-1 Standard Security Handler V=2, R=3)
  */
 export async function buildPdfBlob(pages, options = {}) {
   const {
+    title = 'Tai lieu scan',
     qualityId = 'hd',
+    customJpegQuality = null,
     pdfSizeMode = 'a4',
+    orientation = 'auto',
+    marginPreset = 'none',
+    fitMode = 'contain',
     searchable = false,
     includePageNumbers = false,
+    pageNumberPos = 'bottom_right', // 'none' | 'bottom_center' | 'bottom_right' | 'top_right'
+    pageNumberFormat = 'Trang {n} / {t}',
     headerText = '',
     footerText = '',
+    password = '',
   } = options;
 
-  const quality = PDF_QUALITIES.find((q) => q.id === qualityId) || PDF_QUALITIES[1];
+  const quality = PDF_QUALITIES.find((q) => q.id === qualityId) || PDF_QUALITIES[2] || PDF_QUALITIES[0];
+  const jpegQuality =
+    typeof customJpegQuality === 'number'
+      ? Math.min(0.96, Math.max(0.35, customJpegQuality))
+      : quality.jpegQuality;
+  const marginObj = PDF_MARGINS.find((m) => m.id === marginPreset) || PDF_MARGINS[0];
+  const marginPt = marginObj.pt || 0;
+
   const preparedPages = [];
+  const effectiveShowPageNum = includePageNumbers && pageNumberPos !== 'none';
 
   for (let idx = 0; idx < pages.length; idx++) {
     const page = pages[idx];
+    const pageNumLabel = effectiveShowPageNum
+      ? formatPageNumLabel(pageNumberFormat, idx, pages.length)
+      : '';
+
     const canvas = await renderProcessedPage(page, quality.maxDim, {
-      pageNumberLabel: includePageNumbers ? `Trang ${idx + 1} / ${pages.length}` : '',
-      headerText,
-      footerText,
+      pageNumberLabel: marginPt === 0 ? pageNumLabel : '',
+      headerText: marginPt === 0 ? headerText : '',
+      footerText: marginPt === 0 ? footerText : '',
     });
-    const b64 = canvas.toDataURL('image/jpeg', quality.jpegQuality).split(',')[1];
+    const b64 = canvas.toDataURL('image/jpeg', jpegQuality).split(',')[1];
     const jpegBytes = base64ToBytes(b64);
 
-    let ptW = 595.28;
-    let ptH = 841.89;
-    if (pdfSizeMode === 'letter') {
-      if (canvas.width > canvas.height) {
-        ptW = 792;
-        ptH = 612;
+    const { ptW, ptH } = resolvePdfPageDims(
+      canvas.width,
+      canvas.height,
+      pdfSizeMode,
+      orientation,
+      page.pageSize
+    );
+
+    // Compute image placement box inside PDF margins
+    const availW = Math.max(40, ptW - marginPt * 2);
+    const availH = Math.max(40, ptH - marginPt * 2);
+    let drawW = availW;
+    let drawH = availH;
+    let drawX = marginPt;
+    let drawY = marginPt;
+
+    if (marginPt > 0 || pdfSizeMode !== 'original') {
+      const imgAspect = canvas.width / Math.max(1, canvas.height);
+      const boxAspect = availW / availH;
+      if (fitMode === 'cover') {
+        if (imgAspect > boxAspect) {
+          drawH = availH;
+          drawW = drawH * imgAspect;
+        } else {
+          drawW = availW;
+          drawH = drawW / imgAspect;
+        }
       } else {
-        ptW = 612;
-        ptH = 792;
+        // contain — never clip document edges when printing
+        if (imgAspect > boxAspect) {
+          drawW = availW;
+          drawH = drawW / imgAspect;
+        } else {
+          drawH = availH;
+          drawW = drawH * imgAspect;
+        }
       }
-    } else if (pdfSizeMode === 'original' || (pdfSizeMode === 'per_page' && page.pageSize === 'original')) {
-      const ratio = 595.28 / Math.max(1, canvas.width);
-      ptW = 595.28;
-      ptH = Math.max(100, canvas.height * ratio);
-    } else if (canvas.width > canvas.height) {
-      ptW = 841.89;
-      ptH = 595.28;
+      drawX = marginPt + (availW - drawW) / 2;
+      drawY = marginPt + (availH - drawH) / 2;
     }
 
     preparedPages.push({
@@ -276,10 +372,21 @@ export async function buildPdfBlob(pages, options = {}) {
       imgH: canvas.height,
       ptW: Number(ptW.toFixed(2)),
       ptH: Number(ptH.toFixed(2)),
+      drawX: Number(drawX.toFixed(2)),
+      drawY: Number(drawY.toFixed(2)),
+      drawW: Number(drawW.toFixed(2)),
+      drawH: Number(drawH.toFixed(2)),
+      marginPt,
+      pageNumLabel,
+      headerText: marginPt > 0 ? headerText : '',
+      footerText: marginPt > 0 ? footerText : '',
       ocrText: page.ocrText || '',
       ocrLines: Array.isArray(page.ocrLines) ? page.ocrLines : [],
     });
   }
+
+  const cleanPass = String(password || '').trim();
+  const encryptor = cleanPass ? createPdfEncryptor(cleanPass) : null;
 
   const encoder = new TextEncoder();
   const chunks = [];
@@ -305,7 +412,12 @@ export async function buildPdfBlob(pages, options = {}) {
   // 4: CIDFontType2 Descendant
   // 5: ToUnicode CMap stream
   // 6: FontDescriptor
-  let nextObjId = 7;
+  // 7: Info dict
+  // 8 (optional): Encrypt dict
+  const infoObjId = 7;
+  const encryptObjId = encryptor ? 8 : null;
+  let nextObjId = encryptor ? 9 : 8;
+
   const pageObjIds = [];
   const pageEntries = preparedPages.map((p) => {
     const imgObj = nextObjId++;
@@ -327,7 +439,8 @@ export async function buildPdfBlob(pages, options = {}) {
   offsets[4] = offset;
   writeStr('4 0 obj\n<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ArialUnicode /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 6 0 R /DW 550 >>\nendobj\n');
 
-  const cmapBytes = encoder.encode(buildIdentityToUnicodeCMap());
+  const rawCmapBytes = encoder.encode(buildIdentityToUnicodeCMap());
+  const cmapBytes = encryptor ? encryptor.encryptObjectBytes(rawCmapBytes, 5) : rawCmapBytes;
   offsets[5] = offset;
   writeStr(`5 0 obj\n<< /Length ${cmapBytes.length} >>\nstream\n`);
   writeBytes(cmapBytes);
@@ -336,20 +449,59 @@ export async function buildPdfBlob(pages, options = {}) {
   offsets[6] = offset;
   writeStr('6 0 obj\n<< /Type /FontDescriptor /FontName /ArialUnicode /Flags 32 /FontBBox [-100 -200 1000 900] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>\nendobj\n');
 
+  const formatInfoStr = (s) =>
+    encryptor ? encryptor.encryptHexString(s, infoObjId) : encodeUtf16BeHex(`\uFEFF${s}`);
+
+  offsets[infoObjId] = offset;
+  writeStr(
+    `${infoObjId} 0 obj\n<< /Title ${formatInfoStr(title)} /Creator ${formatInfoStr('Quet Van Ban Pro 3.0')} /Producer ${formatInfoStr('Quet Van Ban Pro PDF Engine')} >>\nendobj\n`
+  );
+
+  if (encryptor) {
+    offsets[encryptObjId] = offset;
+    writeStr(`${encryptObjId} 0 obj\n${encryptor.encryptDictStr}\nendobj\n`);
+  }
+
   for (const p of pageEntries) {
+    const imgStreamBytes = encryptor ? encryptor.encryptObjectBytes(p.jpegBytes, p.imgObj) : p.jpegBytes;
     offsets[p.imgObj] = offset;
     writeStr(
-      `${p.imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.imgW} /Height ${p.imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpegBytes.length} >>\nstream\n`
+      `${p.imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.imgW} /Height ${p.imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgStreamBytes.length} >>\nstream\n`
     );
-    writeBytes(p.jpegBytes);
+    writeBytes(imgStreamBytes);
     writeStr('\nendstream\nendobj\n');
 
-    let streamStr = `q\n${p.ptW} 0 0 ${p.ptH} 0 0 cm\n/Im0 Do\nQ\n`;
+    // Clip to safe box when cover-cropping inside margins
+    let streamStr = `q\n${p.marginPt} ${p.marginPt} ${(p.ptW - p.marginPt * 2).toFixed(2)} ${(p.ptH - p.marginPt * 2).toFixed(2)} re W n\n${p.drawW} 0 0 ${p.drawH} ${p.drawX} ${p.drawY} cm\n/Im0 Do\nQ\n`;
+
+    // Render margin header/footer/page numbers in PDF text layer if margins > 0
+    if (p.marginPt > 0 && (p.headerText || p.footerText || p.pageNumLabel)) {
+      streamStr += 'q\n0.28 0.33 0.41 rg\nBT\n/F1 9 Tf\n100 Tz\n';
+      if (p.headerText && p.headerText.trim()) {
+        streamStr += `1 0 0 1 ${p.marginPt.toFixed(1)} ${(p.ptH - Math.max(16, p.marginPt * 0.55)).toFixed(1)} Tm\n${encodeUtf16BeHex(p.headerText.trim())} Tj\n`;
+      }
+      if (p.footerText && p.footerText.trim()) {
+        streamStr += `1 0 0 1 ${p.marginPt.toFixed(1)} ${Math.max(12, p.marginPt * 0.38).toFixed(1)} Tm\n${encodeUtf16BeHex(p.footerText.trim())} Tj\n`;
+      }
+      if (p.pageNumLabel) {
+        const estW = p.pageNumLabel.length * 4.6;
+        let nx = p.ptW / 2 - estW / 2;
+        let ny = Math.max(12, p.marginPt * 0.38);
+        if (pageNumberPos === 'bottom_right') {
+          nx = Math.max(p.marginPt, p.ptW - p.marginPt - estW);
+        } else if (pageNumberPos === 'top_right') {
+          nx = Math.max(p.marginPt, p.ptW - p.marginPt - estW);
+          ny = p.ptH - Math.max(16, p.marginPt * 0.55);
+        }
+        streamStr += `1 0 0 1 ${nx.toFixed(1)} ${ny.toFixed(1)} Tm\n${encodeUtf16BeHex(p.pageNumLabel)} Tj\n`;
+      }
+      streamStr += 'ET\nQ\n';
+    }
 
     if (searchable && p.ocrText.trim()) {
       streamStr += 'BT\n3 Tr\n';
 
-      // Check if user has not manually overwritten ocrText away from ocrLines
+      // Align invisible Unicode text strictly inside the drawn image rectangle (drawX, drawY, drawW, drawH)
       const linesCombined = p.ocrLines.map((l) => l.text).join('\n').trim();
       const useBoundingBoxes = p.ocrLines.length > 0 && linesCombined === p.ocrText.trim();
 
@@ -357,29 +509,32 @@ export async function buildPdfBlob(pages, options = {}) {
         for (const line of p.ocrLines) {
           if (!line.text || !line.text.trim()) continue;
           const b = line.bbox || { x0: 0.06, y0: 0.06, x1: 0.9, y1: 0.09 };
-          const x = Math.max(8, Math.min(p.ptW - 12, b.x0 * p.ptW));
-          const y = Math.max(8, Math.min(p.ptH - 12, p.ptH - b.y1 * p.ptH));
-          const boxH = Math.max(7, Math.min(48, (b.y1 - b.y0) * p.ptH * 0.88));
-          const boxW = Math.max(20, (b.x1 - b.x0) * p.ptW);
+          const x = Math.max(p.drawX + 2, Math.min(p.drawX + p.drawW - 8, p.drawX + b.x0 * p.drawW));
+          const y = Math.max(p.drawY + 2, Math.min(p.drawY + p.drawH - 8, p.drawY + p.drawH - b.y1 * p.drawH));
+          const boxH = Math.max(6.5, Math.min(44, (b.y1 - b.y0) * p.drawH * 0.88));
+          const boxW = Math.max(18, (b.x1 - b.x0) * p.drawW);
           const estTextW = Math.max(1, line.text.length * boxH * 0.55);
           const hScale = Math.min(220, Math.max(40, Math.round((boxW / estTextW) * 100)));
           streamStr += `/F1 ${boxH.toFixed(1)} Tf\n${hScale} Tz\n1 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)} Tm\n${encodeUtf16BeHex(line.text)} Tj\n`;
         }
       } else {
         const textLines = p.ocrText.split('\n').map((l) => l.trim()).filter(Boolean);
-        const usableH = Math.max(120, p.ptH - 72);
+        const padX = Math.max(12, p.drawW * 0.05);
+        const padY = Math.max(16, p.drawH * 0.04);
+        const usableH = Math.max(80, p.drawH - padY * 2);
         const stepY = usableH / Math.max(1, textLines.length);
-        const fontSize = Math.max(7, Math.min(12, stepY * 0.78));
+        const fontSize = Math.max(6.5, Math.min(12, stepY * 0.78));
         streamStr += `/F1 ${fontSize.toFixed(1)} Tf\n100 Tz\n`;
         textLines.forEach((line, idx) => {
-          const y = Math.max(16, p.ptH - 36 - idx * stepY).toFixed(1);
-          streamStr += `1 0 0 1 36 ${y} Tm\n${encodeUtf16BeHex(line)} Tj\n`;
+          const y = Math.max(p.drawY + 6, p.drawY + p.drawH - padY - idx * stepY).toFixed(1);
+          streamStr += `1 0 0 1 ${(p.drawX + padX).toFixed(1)} ${y} Tm\n${encodeUtf16BeHex(line)} Tj\n`;
         });
       }
       streamStr += 'ET\n';
     }
 
-    const contentBytes = encoder.encode(streamStr);
+    const rawContentBytes = encoder.encode(streamStr);
+    const contentBytes = encryptor ? encryptor.encryptObjectBytes(rawContentBytes, p.contentObj) : rawContentBytes;
     offsets[p.contentObj] = offset;
     writeStr(`${p.contentObj} 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
     writeBytes(contentBytes);
@@ -398,7 +553,13 @@ export async function buildPdfBlob(pages, options = {}) {
   for (let i = 1; i < totalObjs; i++) {
     writeStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
   }
-  writeStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+  const trailerParts = [`/Size ${totalObjs}`, `/Root 1 0 R`, `/Info ${infoObjId} 0 R`];
+  if (encryptor) {
+    trailerParts.push(`/Encrypt ${encryptObjId} 0 R`);
+    trailerParts.push(`/ID [<${encryptor.fileIdHex}> <${encryptor.fileIdHex}>]`);
+  }
+  writeStr(`trailer\n<< ${trailerParts.join(' ')} >>\nstartxref\n${xrefOffset}\n%%EOF`);
 
   return new Blob(chunks, { type: 'application/pdf' });
 }

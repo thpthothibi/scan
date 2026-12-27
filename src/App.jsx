@@ -14,6 +14,7 @@ import {
   CreditCard,
   Crop,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FileCheck,
@@ -30,6 +31,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutGrid,
+  Lock,
   Palette,
   PenTool,
   Plus,
@@ -57,6 +59,8 @@ import {
 import {
   ACCENTS,
   FILTERS,
+  PDF_MARGINS,
+  PDF_PAGE_SIZES,
   PDF_QUALITIES,
   copyToClipboard,
   downloadBlob,
@@ -67,15 +71,18 @@ import {
 } from './constants.js';
 import { loadPersistedState, savePersistedState } from './utils/storage.js';
 import {
+  buildLongImageBlob,
   decodeImageFileToDataUrls,
   detectDocumentCorners,
   renderProcessedPage,
+  splitBookSpreadDataUrl,
 } from './utils/imageProcessing.js';
-import { buildPdfBlob, buildWordBlob, importPdfFile } from './utils/pdfEngine.js';
+import { buildPdfBlob, buildWordBlob, estimatePdfSizeKB, importPdfFile } from './utils/pdfEngine.js';
 import { recognizePageOcr } from './utils/ocrEngine.js';
 import CropModal from './components/CropModal.jsx';
 import CameraModal from './components/CameraModal.jsx';
 import PdfToolsModal from './components/PdfToolsModal.jsx';
+import PdfPreviewModal from './components/PdfPreviewModal.jsx';
 import WirelessShareModal from './components/WirelessShareModal.jsx';
 import {
   AnnotateModal,
@@ -90,7 +97,7 @@ import {
 export default function App() {
   const [appConfig, setAppConfig] = useState({
     brandName: 'Quét Văn Bản Pro',
-    version: '2.9.0 · Bản React Pro',
+    version: '3.0.0 · Chuẩn CamScanner Pro',
     accentId: 'blue',
     defaultQuality: 'hd',
     defaultFilter: 'auto',
@@ -140,12 +147,21 @@ export default function App() {
   const [ocrStatusText, setOcrStatusText] = useState('');
   const ocrCancelRef = useRef(false);
 
-  // Export settings
+  // Export settings (CamScanner Pro PDF options)
   const [exportQuality, setExportQuality] = useState('hd');
+  const [exportCustomJpeg, setExportCustomJpeg] = useState(null);
   const [exportSizeMode, setExportSizeMode] = useState('a4');
+  const [exportOrientation, setExportOrientation] = useState('auto');
+  const [exportMarginPreset, setExportMarginPreset] = useState('none');
+  const [exportFitMode, setExportFitMode] = useState('contain');
   const [exportPageNumbers, setExportPageNumbers] = useState(true);
+  const [exportPageNumPos, setExportPageNumPos] = useState('bottom_right');
+  const [exportPageNumFmt, setExportPageNumFmt] = useState('Trang {n} / {t}');
   const [exportHeader, setExportHeader] = useState('');
   const [exportFooter, setExportFooter] = useState('');
+  const [exportPassword, setExportPassword] = useState('');
+  const [showExportPass, setShowExportPass] = useState(false);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [deepWordOcr, setDeepWordOcr] = useState(true);
   const [exportingWord, setExportingWord] = useState(false);
 
@@ -161,6 +177,7 @@ export default function App() {
   const [watermarkOpen, setWatermarkOpen] = useState(false);
   const [idCardOpen, setIdCardOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraInitialMode, setCameraInitialMode] = useState('single');
   const [pdfToolsOpen, setPdfToolsOpen] = useState(null);
   const [wirelessOpen, setWirelessOpen] = useState(false);
   const [initialReceiveCode, setInitialReceiveCode] = useState('');
@@ -897,6 +914,14 @@ export default function App() {
           pageCount: activeDoc.pages.length,
           format: 'Văn bản thuần (.txt)',
         });
+      } else if (format === 'long_jpg') {
+        const blob = await buildLongImageBlob(activeDoc.pages, { targetWidth: 1240, jpegQuality: 0.88 });
+        setExportResult({
+          blob,
+          filename: `${safeName}_anh_dai.jpg`,
+          pageCount: activeDoc.pages.length,
+          format: 'Ảnh dài liền mạch (.jpg)',
+        });
       } else if (format === 'jpg' && activePage) {
         const cv = await renderProcessedPage(activePage, 2400);
         const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.94));
@@ -909,18 +934,27 @@ export default function App() {
       } else {
         const isSearchable = format === 'searchable_pdf';
         const blob = await buildPdfBlob(activeDoc.pages, {
+          title: activeDoc.title,
           qualityId: exportQuality,
+          customJpegQuality: exportCustomJpeg,
           pdfSizeMode: exportSizeMode,
+          orientation: exportOrientation,
+          marginPreset: exportMarginPreset,
+          fitMode: exportFitMode,
           searchable: isSearchable,
           includePageNumbers: exportPageNumbers,
+          pageNumberPos: exportPageNumPos,
+          pageNumberFormat: exportPageNumFmt,
           headerText: exportHeader,
           footerText: exportFooter,
+          password: exportPassword,
         });
+        const hasPass = exportPassword.trim().length > 0;
         setExportResult({
           blob,
-          filename: `${safeName}${isSearchable ? '_OCR' : ''}.pdf`,
+          filename: `${safeName}${isSearchable ? '_OCR' : ''}${hasPass ? '_baomat' : ''}.pdf`,
           pageCount: activeDoc.pages.length,
-          format: isSearchable ? 'PDF có thể tìm kiếm (Tiếng Việt Unicode)' : 'PDF ảnh',
+          format: `${isSearchable ? 'PDF có thể tìm kiếm (Tiếng Việt)' : 'PDF ảnh'}${hasPass ? ' · Khóa 128-bit' : ''}`,
         });
       }
     } catch (err) {
@@ -1625,6 +1659,64 @@ export default function App() {
                       <EyeOff className="h-4 w-4 text-slate-700" />
                       Che thông tin
                     </button>
+                    <button
+                      onClick={() => setAnnotateTool('clean')}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 py-2.5 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <Eraser className="h-4 w-4 text-emerald-600" />
+                      Xóa ngón tay
+                    </button>
+                    <button
+                      onClick={async () => {
+                        setProcessingPage(true);
+                        try {
+                          const [p1Url, p2Url] = await splitBookSpreadDataUrl(
+                            activePage.processedUrl || activePage.originalUrl,
+                            0.5,
+                            false
+                          );
+                          const mkPg = async (url) => {
+                            const pg = {
+                              ...activePage,
+                              id: uid('pg'),
+                              originalUrl: url,
+                              processedUrl: url,
+                              corners: [
+                                { x: 0, y: 0 },
+                                { x: 1, y: 0 },
+                                { x: 1, y: 1 },
+                                { x: 0, y: 1 },
+                              ],
+                              flattenBook: true,
+                              pageSize: 'a4',
+                              ocrText: '',
+                              ocrLines: [],
+                              prevOcrText: '',
+                            };
+                            const cv = await renderProcessedPage(pg, 1600);
+                            pg.processedUrl = cv.toDataURL('image/jpeg', 0.92);
+                            return pg;
+                          };
+                          const first = await mkPg(p1Url);
+                          const second = await mkPg(p2Url);
+                          setDocuments((prev) =>
+                            prev.map((d) => {
+                              if (d.id !== activeDoc.id) return d;
+                              const nextPages = [...d.pages];
+                              nextPages.splice(activePageIdx, 1, first, second);
+                              return { ...d, pages: nextPages, updatedAt: Date.now() };
+                            })
+                          );
+                          showToast('Đã tách đôi trang sách thành 2 trang A4 riêng biệt!');
+                        } finally {
+                          setProcessingPage(false);
+                        }
+                      }}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 py-2.5 text-sm font-medium text-amber-900 hover:bg-amber-100"
+                    >
+                      <BookOpen className="h-4 w-4 text-amber-600" />
+                      Tách đôi sách
+                    </button>
                   </div>
 
                   <div>
@@ -1888,11 +1980,26 @@ export default function App() {
               {sideTab === 'export' && (
                 <div className="space-y-4">
                   <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Thiết lập PDF chuyên nghiệp
+                      </span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {(() => {
+                          const kb = estimatePdfSizeKB(activeDoc.pages, exportQuality, exportCustomJpeg);
+                          return kb > 1024 ? `~${(kb / 1024).toFixed(2)} MB` : `~${kb} KB`;
+                        })()}
+                      </span>
+                    </div>
+
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-600">Chất lượng PDF</label>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">Chất lượng & Nén ảnh PDF</label>
                       <select
                         value={exportQuality}
-                        onChange={(e) => setExportQuality(e.target.value)}
+                        onChange={(e) => {
+                          setExportQuality(e.target.value);
+                          setExportCustomJpeg(null);
+                        }}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none"
                       >
                         {PDF_QUALITIES.map((q) => (
@@ -1901,21 +2008,88 @@ export default function App() {
                           </option>
                         ))}
                       </select>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Mức nén JPEG tùy chỉnh</span>
+                        <span className="font-mono font-semibold text-slate-700">
+                          {Math.round(
+                            (exportCustomJpeg ??
+                              (PDF_QUALITIES.find((q) => q.id === exportQuality)?.jpegQuality || 0.82)) * 100
+                          )}
+                          %
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.4"
+                        max="0.96"
+                        step="0.02"
+                        value={
+                          exportCustomJpeg ??
+                          (PDF_QUALITIES.find((q) => q.id === exportQuality)?.jpegQuality || 0.82)
+                        }
+                        onChange={(e) => setExportCustomJpeg(Number(e.target.value))}
+                        className="w-full accent-blue-600"
+                      />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-600">Khổ khi xuất PDF</label>
-                      <select
-                        value={exportSizeMode}
-                        onChange={(e) => setExportSizeMode(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none"
-                      >
-                        <option value="per_page">Theo thiết lập từng trang</option>
-                        <option value="original">Giữ khổ gốc của ảnh đã nhập</option>
-                        <option value="a4">A4 cho toàn bộ PDF (210 × 297 mm)</option>
-                        <option value="letter">Letter cho toàn bộ PDF (216 × 279 mm)</option>
-                      </select>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">Khổ giấy</label>
+                        <select
+                          value={exportSizeMode}
+                          onChange={(e) => setExportSizeMode(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          {PDF_PAGE_SIZES.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">Hướng giấy</label>
+                        <select
+                          value={exportOrientation}
+                          onChange={(e) => setExportOrientation(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          <option value="auto">Tự động theo trang</option>
+                          <option value="portrait">Dọc (Portrait)</option>
+                          <option value="landscape">Ngang (Landscape)</option>
+                        </select>
+                      </div>
                     </div>
-                    <label className="flex items-center gap-2 pt-1 text-xs font-medium text-slate-700">
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">Căn lề trang</label>
+                        <select
+                          value={exportMarginPreset}
+                          onChange={(e) => setExportMarginPreset(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          {PDF_MARGINS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-600">Cách căn ảnh</label>
+                        <select
+                          value={exportFitMode}
+                          onChange={(e) => setExportFitMode(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          <option value="contain">Vừa khung (không cắt mép)</option>
+                          <option value="cover">Lấp đầy khung</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 pt-0.5 text-xs font-medium text-slate-700">
                       <input
                         type="checkbox"
                         checked={exportPageNumbers}
@@ -1923,9 +2097,33 @@ export default function App() {
                         className="rounded accent-blue-600"
                       />
                       <Hash className="h-3.5 w-3.5 text-slate-500" />
-                      Đánh số trang tự động (Trang 1 / N) khi xuất PDF
+                      Đánh số trang tự động khi xuất PDF
                     </label>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+
+                    {exportPageNumbers && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={exportPageNumPos}
+                          onChange={(e) => setExportPageNumPos(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          <option value="bottom_right">Góc phải dưới</option>
+                          <option value="bottom_center">Giữa dưới</option>
+                          <option value="top_right">Góc phải trên</option>
+                        </select>
+                        <select
+                          value={exportPageNumFmt}
+                          onChange={(e) => setExportPageNumFmt(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs outline-none"
+                        >
+                          <option value="Trang {n} / {t}">Trang 1 / N</option>
+                          <option value="{n} / {t}">1 / N</option>
+                          <option value="- {n} -">- 1 -</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
                       <input
                         type="text"
                         value={exportHeader}
@@ -1941,6 +2139,37 @@ export default function App() {
                         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
                       />
                     </div>
+
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
+                      <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                        <Lock className="h-3.5 w-3.5 text-amber-600" />
+                        Mật khẩu bảo vệ PDF (Mã hóa 128-bit thật)
+                      </label>
+                      <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2 py-1">
+                        <input
+                          type={showExportPass ? 'text' : 'password'}
+                          value={exportPassword}
+                          onChange={(e) => setExportPassword(e.target.value)}
+                          placeholder="Để trống nếu không đặt mật khẩu..."
+                          className="flex-1 bg-transparent text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowExportPass((v) => !v)}
+                          className="text-slate-400 hover:text-slate-700"
+                        >
+                          {showExportPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setPdfPreviewOpen(true)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      <Printer className="h-4 w-4 text-blue-300" />
+                      Xem trước trang & In PDF trực tiếp
+                    </button>
                   </div>
 
                   <div className="space-y-2.5">
@@ -2024,6 +2253,14 @@ export default function App() {
                         Xuất chữ (.txt)
                       </button>
                     </div>
+
+                    <button
+                      onClick={() => handleExport('long_jpg')}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <Layers className="h-4 w-4 text-emerald-600" />
+                      Xuất Ảnh dài liền mạch ({activeDoc.pages.length} trang nối dọc .jpg)
+                    </button>
 
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -2167,12 +2404,45 @@ export default function App() {
 
         {cameraOpen && (
           <CameraModal
+            initialMode={cameraInitialMode}
             onClose={() => setCameraOpen(false)}
-            onCaptureComplete={(pages) => {
+            onCaptureComplete={(pages, customTitle) => {
               setCameraOpen(false);
-              addOrAppendPages(pages);
+              addOrAppendPages(pages, customTitle || 'Bản quét');
             }}
             onImportFiles={() => fileInputRef.current?.click()}
+          />
+        )}
+
+        {pdfPreviewOpen && (
+          <PdfPreviewModal
+            doc={activeDoc}
+            qualityId={exportQuality}
+            customJpegQuality={exportCustomJpeg}
+            pdfSizeMode={exportSizeMode}
+            orientation={exportOrientation}
+            marginPreset={exportMarginPreset}
+            fitMode={exportFitMode}
+            includePageNumbers={exportPageNumbers}
+            pageNumberPos={exportPageNumPos}
+            pageNumberFormat={exportPageNumFmt}
+            headerText={exportHeader}
+            footerText={exportFooter}
+            password={exportPassword}
+            onChangeOptions={(patch) => {
+              if (patch.pdfSizeMode !== undefined) setExportSizeMode(patch.pdfSizeMode);
+              if (patch.orientation !== undefined) setExportOrientation(patch.orientation);
+              if (patch.marginPreset !== undefined) setExportMarginPreset(patch.marginPreset);
+              if (patch.qualityId !== undefined) setExportQuality(patch.qualityId);
+              if (patch.customJpegQuality !== undefined) setExportCustomJpeg(patch.customJpegQuality);
+              if (patch.password !== undefined) setExportPassword(patch.password);
+            }}
+            onClose={() => setPdfPreviewOpen(false)}
+            onDownloadReady={(res) => {
+              setPdfPreviewOpen(false);
+              setExportResult(res);
+            }}
+            showToast={showToast}
           />
         )}
 
@@ -2525,14 +2795,17 @@ export default function App() {
 
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
                 {[
-                  { label: 'Ghép PDF', icon: Layers, color: 'bg-blue-50 text-blue-600', action: () => setPdfToolsOpen('merge') },
-                  { label: 'Tách PDF', icon: Scissors, color: 'bg-indigo-50 text-indigo-600', action: () => setPdfToolsOpen('split') },
+                  { label: 'Quét hàng loạt', icon: Layers, color: 'bg-blue-50 text-blue-600', action: () => { setCameraInitialMode('batch'); setCameraOpen(true); } },
+                  { label: 'Chụp Sách 2 trang', icon: BookOpen, color: 'bg-amber-50 text-amber-600', action: () => { setCameraInitialMode('book'); setCameraOpen(true); } },
+                  { label: 'Chụp CCCD 2 mặt', icon: CreditCard, color: 'bg-teal-50 text-teal-600', action: () => { setCameraInitialMode('id_card'); setCameraOpen(true); } },
+                  { label: 'Quét Bảng trắng', icon: Presentation, color: 'bg-indigo-50 text-indigo-600', action: () => { setCameraInitialMode('whiteboard'); setCameraOpen(true); } },
+                  { label: 'Ghép PDF', icon: Layers, color: 'bg-sky-50 text-sky-600', action: () => setPdfToolsOpen('merge') },
+                  { label: 'Tách PDF', icon: Scissors, color: 'bg-purple-50 text-purple-600', action: () => setPdfToolsOpen('split') },
                   { label: 'Ảnh sang PDF', icon: ImageIcon, color: 'bg-emerald-50 text-emerald-600', action: () => setPdfToolsOpen('img2pdf') },
-                  { label: 'Dán ảnh', icon: Clipboard, color: 'bg-amber-50 text-amber-600', action: handlePasteButton },
                   { label: 'Cắt ghép PDF', icon: FilePlus, color: 'bg-rose-50 text-rose-600', action: () => setPdfToolsOpen('organize') },
                   { label: 'Nhập tệp PDF', icon: Upload, color: 'bg-cyan-50 text-cyan-600', action: () => pdfInputRef.current?.click() },
-                  { label: 'Nhập ảnh', icon: ImageIcon, color: 'bg-violet-50 text-violet-600', action: () => fileInputRef.current?.click() },
-                  { label: 'Ghép CCCD 2 mặt', icon: CreditCard, color: 'bg-teal-50 text-teal-600', action: () => setIdCardOpen(true) },
+                  { label: 'Dán ảnh (Ctrl+V)', icon: Clipboard, color: 'bg-orange-50 text-orange-600', action: handlePasteButton },
+                  { label: 'Ghép CCCD từ ảnh', icon: CreditCard, color: 'bg-emerald-50 text-emerald-700', action: () => setIdCardOpen(true) },
                   { label: 'Tạo thư mục', icon: FolderPlus, color: 'bg-slate-100 text-slate-700', action: () => setNewFolderModal(true) },
                 ].map((item) => {
                   const Icon = item.icon;
@@ -2744,21 +3017,42 @@ export default function App() {
             <div className="space-y-6">
               {[
                 {
-                  group: 'Quét',
+                  group: 'Quét chuẩn CamScanner',
                   items: [
                     {
                       title: 'Quét tài liệu',
-                      desc: 'Chụp tài liệu bằng camera, dò mép giấy và tự động căn thẳng A4',
+                      desc: 'Chụp tài liệu bằng camera, dò mép giấy, thước cân bằng & tự động căn thẳng A4',
                       icon: Camera,
                       color: 'bg-blue-50 text-blue-600',
-                      onClick: () => setCameraOpen(true),
+                      onClick: () => { setCameraInitialMode('single'); setCameraOpen(true); },
                     },
                     {
-                      title: 'Ghép CCCD / Thẻ 2 mặt vào A4',
-                      desc: 'Ghép mặt trước và mặt sau CCCD, bằng lái xe cân đối trên 1 trang A4 kèm dấu mờ',
+                      title: 'Quét hàng loạt (Batch)',
+                      desc: 'Chụp liên tục nhiều trang kèm cuộn phim xem lại, xoay & xóa nhanh trong camera',
+                      icon: Layers,
+                      color: 'bg-indigo-50 text-indigo-600',
+                      onClick: () => { setCameraInitialMode('batch'); setCameraOpen(true); },
+                    },
+                    {
+                      title: 'Quét Sách (2 trang)',
+                      desc: '1 lần bấm tự tách đôi trang sách theo đường gáy & làm phẳng bóng gáy sách',
+                      icon: BookOpen,
+                      color: 'bg-amber-50 text-amber-600',
+                      onClick: () => { setCameraInitialMode('book'); setCameraOpen(true); },
+                    },
+                    {
+                      title: 'Chụp CCCD / Thẻ 2 mặt',
+                      desc: 'Quy trình chụp 2 bước có khung chuẩn thẻ ISO, tự ghép A4 & đóng dấu mờ bảo vệ',
                       icon: CreditCard,
                       color: 'bg-teal-50 text-teal-600',
-                      onClick: () => setIdCardOpen(true),
+                      onClick: () => { setCameraInitialMode('id_card'); setCameraOpen(true); },
+                    },
+                    {
+                      title: 'Quét Bảng trắng / Slide',
+                      desc: 'Khử nền phản sáng của bảng, làm nổi nét bút dạ màu xanh/đỏ/đen sắc nét',
+                      icon: Presentation,
+                      color: 'bg-violet-50 text-violet-600',
+                      onClick: () => { setCameraInitialMode('whiteboard'); setCameraOpen(true); },
                     },
                     {
                       title: 'Trích xuất văn bản (OCR)',
@@ -3033,10 +3327,11 @@ export default function App() {
 
       {cameraOpen && (
         <CameraModal
+          initialMode={cameraInitialMode}
           onClose={() => setCameraOpen(false)}
-          onCaptureComplete={(pages) => {
+          onCaptureComplete={(pages, customTitle) => {
             setCameraOpen(false);
-            addOrAppendPages(pages, 'Bản quét', { forceNewDoc: true });
+            addOrAppendPages(pages, customTitle || 'Bản quét', { forceNewDoc: true });
           }}
           onImportFiles={() => fileInputRef.current?.click()}
         />

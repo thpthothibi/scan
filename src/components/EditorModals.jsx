@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   CreditCard,
   Download,
+  Eraser,
   EyeOff,
   HardDrive,
   Highlighter,
@@ -15,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { FILTERS } from '../constants.js';
-import { loadImage } from '../utils/imageProcessing.js';
+import { composeIdCardA4, loadImage } from '../utils/imageProcessing.js';
 
 export function SignatureModal({
   currentSignature,
@@ -491,49 +492,8 @@ export function IdCardModal({ onClose, onCreatePage }) {
         setPreviewUrl('');
         return;
       }
-      const cv = document.createElement('canvas');
-      cv.width = 1240;
-      cv.height = 1754;
-      const ctx = cv.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, cv.width, cv.height);
-      const cardW = 760;
-      const cardH = 480;
-      const left = (cv.width - cardW) / 2;
-
-      if (frontUrl) {
-        try {
-          const img = await loadImage(frontUrl);
-          ctx.drawImage(img, left, 260, cardW, cardH);
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(left, 260, cardW, cardH);
-        } catch {}
-      }
-      if (backUrl) {
-        try {
-          const img = await loadImage(backUrl);
-          ctx.drawImage(img, left, 920, cardW, cardH);
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(left, 920, cardW, cardH);
-        } catch {}
-      }
-
-      if (watermarkText.trim()) {
-        ctx.save();
-        ctx.globalAlpha = 0.24;
-        ctx.fillStyle = '#dc2626';
-        ctx.font = 'bold 40px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.translate(cv.width / 2, cv.height / 2);
-        ctx.rotate(-Math.PI / 6);
-        ctx.fillText(watermarkText.trim(), 0, -140);
-        ctx.fillText(watermarkText.trim(), 0, 220);
-        ctx.restore();
-      }
-
-      if (!cancelled) setPreviewUrl(cv.toDataURL('image/jpeg', 0.92));
+      const dataUrl = await composeIdCardA4(frontUrl, backUrl, watermarkText);
+      if (!cancelled) setPreviewUrl(dataUrl);
     }
     compose();
     return () => {
@@ -833,6 +793,7 @@ export function PrivacyModal({ brandName, onClose }) {
 export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) {
   const canvasRef = useRef(null);
   const existingImgRef = useRef(null);
+  const bgSampleCanvasRef = useRef(null);
   const activeStrokeRef = useRef(null);
   const dragIdxRef = useRef(null);
   const dragOffsetRef = useRef({ dx: 0, dy: 0 });
@@ -842,11 +803,48 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
   const [hiColor, setHiColor] = useState('#facc15');
   const [redactColor, setRedactColor] = useState('#0f172a');
   const [strokeSize, setStrokeSize] = useState(4);
+  const [cleanSize, setCleanSize] = useState(34);
   const [textInput, setTextInput] = useState('Ghi chú quan trọng');
   const [textSize, setTextSize] = useState(26);
   const [stampLabel, setStampLabel] = useState('ĐÃ DUYỆT');
   const [items, setItems] = useState([]);
   const [dim, setDim] = useState({ w: 840, h: 1188 });
+
+  const samplePaperBgColor = (pt) => {
+    const sampleCv = bgSampleCanvasRef.current;
+    if (!sampleCv) return '#ffffff';
+    const ctx = sampleCv.getContext('2d', { willReadFrequently: true });
+    const sx = Math.min(sampleCv.width - 1, Math.max(0, Math.round(pt.x)));
+    const sy = Math.min(sampleCv.height - 1, Math.max(0, Math.round(pt.y)));
+    const rOuter = 44;
+    const x0 = Math.max(0, sx - rOuter);
+    const y0 = Math.max(0, sy - rOuter);
+    const sw = Math.min(sampleCv.width - x0, rOuter * 2);
+    const sh = Math.min(sampleCv.height - y0, rOuter * 2);
+    if (sw < 4 || sh < 4) return '#ffffff';
+    const data = ctx.getImageData(x0, y0, sw, sh).data;
+    const pixels = [];
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      pixels.push({ r, g, b, lum: 0.299 * r + 0.587 * g + 0.114 * b });
+    }
+    if (!pixels.length) return '#ffffff';
+    pixels.sort((a, b) => a.lum - b.lum);
+    // Pick upper 80-95% brightness median as surrounding clean paper tone
+    const start = Math.floor(pixels.length * 0.78);
+    const end = Math.max(start + 1, Math.floor(pixels.length * 0.95));
+    let sr = 0, sg = 0, sb = 0, cnt = 0;
+    for (let i = start; i < end; i++) {
+      sr += pixels[i].r;
+      sg += pixels[i].g;
+      sb += pixels[i].b;
+      cnt++;
+    }
+    const rr = Math.round(sr / Math.max(1, cnt));
+    const gg = Math.round(sg / Math.max(1, cnt));
+    const bb = Math.round(sb / Math.max(1, cnt));
+    return `rgb(${rr}, ${gg}, ${bb})`;
+  };
 
   const STAMPS = [
     { label: 'ĐÃ DUYỆT', color: '#dc2626' },
@@ -863,10 +861,14 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
       .then((img) => {
         if (!active) return;
         const s = Math.min(1, 1100 / Math.max(img.naturalWidth || 840, img.naturalHeight || 1188));
-        setDim({
-          w: Math.max(300, Math.round((img.naturalWidth || 840) * s)),
-          h: Math.max(300, Math.round((img.naturalHeight || 1188) * s)),
-        });
+        const w = Math.max(300, Math.round((img.naturalWidth || 840) * s));
+        const h = Math.max(300, Math.round((img.naturalHeight || 1188) * s));
+        setDim({ w, h });
+        const sampleCv = document.createElement('canvas');
+        sampleCv.width = w;
+        sampleCv.height = h;
+        sampleCv.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, w, h);
+        bgSampleCanvasRef.current = sampleCv;
       })
       .catch(() => {});
     return () => {
@@ -893,12 +895,16 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
       const all = Array.isArray(list) ? (liveItem ? [...list, liveItem] : list) : [];
       all.forEach((it) => {
         ctx.save();
-        if (it.type === 'pen' || it.type === 'highlight') {
+        if (it.type === 'pen' || it.type === 'highlight' || it.type === 'clean') {
           ctx.strokeStyle = it.color;
           ctx.lineWidth = it.size;
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.globalAlpha = it.type === 'highlight' ? 0.36 : 1;
+          if (it.type === 'clean') {
+            ctx.shadowColor = it.color;
+            ctx.shadowBlur = Math.max(4, it.size * 0.28);
+          }
           ctx.beginPath();
           it.points.forEach((p, idx) => {
             if (idx === 0) ctx.moveTo(p.x, p.y);
@@ -998,6 +1004,16 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
       activeStrokeRef.current = { type: 'redact', x: pt.x, y: pt.y, w: 0, h: 0, color: redactColor };
       return;
     }
+    if (tool === 'clean') {
+      const bgTone = samplePaperBgColor(pt);
+      activeStrokeRef.current = {
+        type: 'clean',
+        color: bgTone,
+        size: cleanSize,
+        points: [pt],
+      };
+      return;
+    }
     activeStrokeRef.current = {
       type: tool,
       color: tool === 'highlight' ? hiColor : penColor,
@@ -1063,6 +1079,7 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
           {[
             { id: 'pen', label: 'Bút vẽ', icon: PenTool },
             { id: 'highlight', label: 'Tô sáng', icon: Highlighter },
+            { id: 'clean', label: 'Xóa vết bẩn', icon: Eraser },
             { id: 'text', label: 'Gõ chữ', icon: Type },
             { id: 'stamp', label: 'Con dấu', icon: Stamp },
             { id: 'redact', label: 'Che mờ', icon: EyeOff },
@@ -1224,6 +1241,24 @@ export function AnnotateModal({ page, initialTool = 'pen', onCancel, onApply }) 
         {tool === 'move' && (
           <div className="text-slate-300">
             Chạm và kéo các dòng chữ, con dấu hoặc khung che đen đã thêm để đổi vị trí trên trang.
+          </div>
+        )}
+        {tool === 'clean' && (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2">
+              Cỡ cọ xóa ngón tay / vết bẩn ({cleanSize}px)
+              <input
+                type="range"
+                min="14"
+                max="80"
+                value={cleanSize}
+                onChange={(e) => setCleanSize(Number(e.target.value))}
+                className="w-28 accent-emerald-500"
+              />
+            </label>
+            <span className="text-slate-400">
+              → Quét lên ngón tay giữ sách hoặc vết bẩn — cọ tự lấy màu nền giấy xung quanh để phủ hòa trộn tự nhiên.
+            </span>
           </div>
         )}
         {tool === 'redact' && (
