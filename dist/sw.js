@@ -1,4 +1,4 @@
-const CACHE_NAME = 'quet-van-ban-pro-v3.0';
+const CACHE_NAME = 'quet-van-ban-pro-v4.0';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('quet-van-ban-pro-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();

@@ -1,0 +1,119 @@
+HOME Quét Văn Bản Pro v4.0 — Scan PDF, OCR & Công Cụ Văn Bản Quét Văn Bản Pro
+4.0.0 · Scan Pro HD
+Trang chủ
+Tất cả tài liệu
+Công cụ
+Tôi
+Quét ngay
+Trang chủ
+Chia sẻ không dây
+Cài đặt
+Xử lý trực tiếp trên trình duyệt · Lưu trữ IndexedDB tại máy
+Quét văn bản, nhận dạng chữ & xuất PDF tiếng Việt
+
+Chụp từ camera, dán ảnh (Ctrl+V) hoặc nhập tệp PDF/Ảnh có sẵn để cắt 4 góc, OCR và xuất PDF/Word.
+
+Quét ngay
+Nhập ảnh / PDF
+Kéo thả ảnh hoặc tệp PDF vào đây (giấy tờ, CCCD, hóa đơn, bảng trắng)
+Hỗ trợ thật JPG, PNG, WEBP, HEIC, TIFF nhiều trang, AVIF và PDF · Tự động cắt mép và trích chữ.
+Chọn tệp
+Quyền riêng tư
+Quét hàng loạt
+Chụp Sách 2 trang
+Chụp CCCD 2 mặt
+Quét Bảng trắng
+Ghép PDF
+Tách PDF
+Ảnh sang PDF
+Cắt ghép PDF
+Nhập tệp PDF
+Dán ảnh (Ctrl+V)
+Ghép CCCD từ ảnh
+Tạo thư mục
+Gần đây
+Xem tất cả
+2 trang
+Kế hoạch số hóa hồ sơ 2026 (Mẫu)
+27/12/2026 08:24
+Hồ sơ công việc
+AFTER IMPORT Về bản đã lưu
+Trình chiếu
+Lưu bản sao
+Tự căn A4
+Tải PDF A4
+Ảnh nguồn 3800 × 4600 px · 17.5 MP
+Trang 1 / 1 · Bộ màu: Hành chính Pro
+So với ảnh gốc
+Phóng to
+Chọn nhiều trang
+1
+Quét
+Thêm
+Chỉnh trang
+Soát chữ
+Xuất tệp
+BỘ MÀU
+Áp dụng cho tất cả trang
+Hành chính Pro
+Cân bằng nền cục bộ; ưu tiên màu con dấu và chữ ký
+Tự động
+Cân bằng trắng & tương phản thông minh
+Màu kỳ diệu
+Cân bằng nền cục bộ và bảo toàn mực màu
+Khử bóng đổ
+Xóa bóng tay/điện thoại, giữ chữ & màu tự nhiên
+Đen trắng nét
+Ngưỡng cục bộ siêu nét, khử bóng chuẩn photocopy
+Tiết kiệm mực
+Nền trắng tinh, giảm độ đậm mực khi in số lượng lớn
+Gốc
+Giữ nguyên màu ảnh gốc
+Sống động
+Tăng màu tươi & tương phản
+Thang xám
+Chuyển xám cân bằng độ nét
+Đen trắng
+Đen trắng thích ứng sắc nét chuẩn in
+Bảng trắng
+Khử nền bảng, nổi nét bút dạ
+Ảnh chụp
+Cân bằng sáng tự nhiên cho ảnh
+Sáng nền
+Khử bóng mờ, sáng đều trang
+Đậm mực
+Tăng tương phản nét chữ mờ
+CƯỜNG ĐỘ BỘ LỌC
+Nhẹ
+Vừa · mặc định
+Mạnh
+Làm phẳng trang sách
+Cân bằng ánh sáng vùng gáy; không sửa hình học trang cong
+Tinh chỉnh ảnh (Tương phản · Độ sáng · Chi tiết)
+KHỔ GIẤY CỦA TRANG
+Tự nhận A4
+A4 (210×297)
+Giữ tỷ lệ ảnh
+Cắt 4 góc
+Xoay 90°
+Ký tên
+Dấu mờ
+Vẽ · Tô sáng · Dấu
+Che thông tin
+Xóa ngón tay
+Tách đôi sách
+SẮP XẾP TRANG
+Chuyển trước
+Chuyển sau
+Xóa trang
+Thay ảnh
+Nhân bản
+Xuất trang này
+Đã nạp và căn chuẩn (1 trang).
+BUTTONS ['Về bản đã lưu', 'Trình chiếu', 'Lưu bản sao', '', 'Tự căn A4', 'Tải PDF A4', 'So với ảnh gốc', 'Phóng to', 'Chọn nhiều trang', '1', 'Quét', 'Thêm', 'Chỉnh trang', 'Soát chữ', 'Xuất tệp', 'Áp dụng cho tất cả trang', 'Hành chính ProCân bằng nền cục bộ; ưu tiên màu con dấu và chữ ký', 'Tự độngCân bằng trắng & tương phản thông minh', 'Màu kỳ diệuCân bằng nền cục bộ và bảo toàn mực màu', 'Khử bóng đổXóa bóng tay/điện thoại, giữ chữ & màu tự nhiên', 'Đen trắng nétNgưỡng cục bộ siêu nét, khử bóng chuẩn photocopy', 'Tiết kiệm mựcNền trắng tinh, giảm độ đậm mực khi in số lượng lớn', 'GốcGiữ nguyên màu ảnh gốc', 'Sống độngTăng màu tươi & tương phản', 'Thang xámChuyển xám cân bằng độ nét', 'Đen trắngĐen trắng thích ứng sắc nét chuẩn in', 'Bảng trắngKhử nền bảng, nổi nét bút dạ', 'Ảnh chụpCân bằng sáng tự nhiên cho ảnh', 'Sáng nềnKhử bóng mờ, sáng đều trang', 'Đậm mựcTăng tương phản nét chữ mờ', 'Nhẹ', 'Vừa · mặc định', 'Mạnh', '', 'Tinh chỉnh ảnh (Tương phản · Độ sáng · Chi tiết)', 'Tự nhận A4', 'A4 (210×297)', 'Giữ tỷ lệ ảnh', 'Cắt 4 góc', 'Xoay 90°', 'Ký tên', 'Dấu mờ', 'Vẽ · Tô sáng · Dấu', 'Che thông tin', 'Xóa ngón tay', 'Tách đôi sách', 'Chuyển trước', 'Chuyển sau', 'Xóa trang', 'Thay ảnh', 'Nhân bản', 'Xuất trang này']
+PDF image sizes [(2480, 3508)]
+PDF validated Rect(0.0, 0.0, 595.280029296875, 841.8900146484375)
+DOCX validated
+Native camera file-input path validated
+Vector PDF split validated
+ERRORS []

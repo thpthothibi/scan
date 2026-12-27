@@ -1,0 +1,5 @@
+dark desk mean corner error 0.44 px confidence 0.885
+light desk mean corner error 0.44 px confidence 0.885
+shadow mean corner error 0.44 px confidence 0.885
+enhancement paper/ink/red/blue [ 255, 255, 255 ] [ 255, 255, 255 ] [ 7, 7, 7 ] [ 188, 34, 40 ] [ 34, 74, 188 ]
+PASS

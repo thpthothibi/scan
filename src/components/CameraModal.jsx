@@ -24,6 +24,8 @@ import {
   renderProcessedPage,
   splitBookSpreadDataUrl,
 } from '../utils/imageProcessing.js';
+import { analyzeFrame } from '../utils/scanQuality.js';
+import { decodeImageFileToDataUrls, loadImage } from '../utils/imageProcessing.js';
 import { buildPdfBlob } from '../utils/pdfEngine.js';
 
 const CAMERA_MODES = [
@@ -36,6 +38,7 @@ const CAMERA_MODES = [
 
 const QUICK_FILTERS = [
   { id: 'auto', label: 'Tự động' },
+  { id: 'admin_pro', label: 'Hành chính Pro' },
   { id: 'magic', label: 'Kỳ diệu' },
   { id: 'shadow_free', label: 'Khử bóng' },
   { id: 'bw_pro', label: 'Đen trắng' },
@@ -165,6 +168,12 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
   const streamRef = useRef(null);
   const trackRef = useRef(null);
   const prevCornersRef = useRef(null);
+  const captureLock = useRef(false);
+  const stableRef = useRef(0);
+  const nativeInput = useRef(null);
+  const [frameQuality,setFrameQuality] = useState(null);
+  const [viewAspect,setViewAspect] = useState(1.333);
+  const [captureNotice,setCaptureNotice] = useState('');
   const timerIntervalRef = useRef(null);
 
   const [camError, setCamError] = useState('');
@@ -175,7 +184,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
   const [autoFlatten, setAutoFlatten] = useState(true);
   const [oneTapPdf, setOneTapPdf] = useState(false);
   const [liveFilter, setLiveFilter] = useState(
-    initialMode === 'whiteboard' ? 'whiteboard' : 'magic'
+    initialMode === 'whiteboard' ? 'whiteboard' : 'admin_pro'
   );
   const [showGrid, setShowGrid] = useState(true);
   const [showLevel, setShowLevel] = useState(true);
@@ -222,14 +231,14 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
       setLiveFilter('auto');
     } else {
       setEdgeDetect(true);
-      setLiveFilter((prev) => (prev === 'whiteboard' ? 'magic' : prev));
+      setLiveFilter((prev) => (prev === 'whiteboard' ? 'admin_pro' : prev));
     }
   };
 
   useEffect(() => {
     let active = true;
     async function startCamera() {
-      setCamError('');
+      setCamError('');setCaptureNotice('');setFrameQuality(null);stableRef.current=0;prevCornersRef.current=null;
       setTorchOn(false);
       setTorchSupported(false);
       setHwZoomCap(null);
@@ -238,7 +247,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
           throw new Error('Trình duyệt hiện tại không hỗ trợ truy cập camera trực tiếp.');
         }
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { facingMode, width: { ideal: 3840 }, height: { ideal: 2160 }, aspectRatio: { ideal: 4/3 } },
           audio: false,
         });
         if (!active) {
@@ -252,6 +261,11 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
           try {
             const caps = track.getCapabilities();
             if (caps.torch) setTorchSupported(true);
+            const advanced={};
+            if(caps.focusMode?.includes('continuous')) advanced.focusMode='continuous';
+            if(caps.exposureMode?.includes('continuous')) advanced.exposureMode='continuous';
+            if(caps.whiteBalanceMode?.includes('continuous')) advanced.whiteBalanceMode='continuous';
+            if(Object.keys(advanced).length) await track.applyConstraints({advanced:[advanced]}).catch(()=>{});
             if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
               setHwZoomCap(caps.zoom);
             }
@@ -303,6 +317,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
   };
 
   const handleCycleZoom = async () => {
+    if (!hwZoomCap) {setCaptureNotice('Camera không có zoom quang/thiết bị. Đưa máy gần giấy để giữ độ nét.');return;}
     const next = zoomLevel === 1 ? 1.5 : zoomLevel === 1.5 ? 2 : 1;
     setZoomLevel(next);
     const track = trackRef.current;
@@ -319,14 +334,14 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
-    setFocusRing({ x, y, key: Date.now() });
+    setCaptureNotice('');setFocusRing({ x, y, key: Date.now() });
     setTimeout(() => setFocusRing(null), 900);
 
     const track = trackRef.current;
     if (track && typeof track.applyConstraints === 'function') {
       try {
         const caps = track.getCapabilities?.();
-        if (caps?.focusMode?.includes?.('continuous')) {
+        if (caps?.focusMode?.includes?.('single-shot')) {
           await track.applyConstraints({
             advanced: [{ focusMode: 'single-shot', pointsOfInterest: [{ x: x / 100, y: y / 100 }] }],
           });
@@ -373,11 +388,43 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
     return cv.toDataURL('image/jpeg', 0.94);
   };
 
+  const takeHighRes = async (cropCard = false) => {
+    const track = trackRef.current;
+    if (track && typeof ImageCapture !== 'undefined' && !cropCard) {
+      try {
+        const capture = new ImageCapture(track);
+        let opts = {};
+        try {
+          const caps = await capture.getPhotoCapabilities();
+          if (caps.imageWidth?.max && caps.imageHeight?.max) {
+            const shrink = Math.min(1, 4600/Math.max(caps.imageWidth.max,caps.imageHeight.max));
+            const stepW = caps.imageWidth.step || 1,stepH = caps.imageHeight.step || 1;
+            opts = {imageWidth: Math.max(caps.imageWidth.min || 1,Math.floor(caps.imageWidth.max*shrink/stepW)*stepW),
+              imageHeight: Math.max(caps.imageHeight.min || 1,Math.floor(caps.imageHeight.max*shrink/stepH)*stepH)};
+          }
+        } catch {}
+        let blob;
+        try { blob = await capture.takePhoto(opts); } catch { blob = await capture.takePhoto(); }
+        if(blob?.size) {
+          const url=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(blob);});
+          const photo=await loadImage(url);
+          if(photo.naturalWidth*photo.naturalHeight >= (videoRef.current?.videoWidth||0)*(videoRef.current?.videoHeight||0)*.9) {
+            setCaptureNotice('Ảnh tĩnh '+photo.naturalWidth+' × '+photo.naturalHeight);return url;
+          }
+        }
+      }catch{}
+    }
+    setCaptureNotice('Đã sử dụng khung hình camera. Dùng Camera gốc để có độ nét cao hơn.');
+    return grabVideoFrameDataUrl(cropCard);
+  };
+
   const buildPageObj = async (rawUrl, overrides = {}) => {
+    const source=await loadImage(rawUrl);
+    const detected = edgeDetect && !overrides.skipDetect && !overrides.corners ? await detectDocumentCorners(rawUrl) : null;
     const useCorners =
       overrides.corners ||
       (edgeDetect && !overrides.skipDetect
-        ? liveCorners || (await detectDocumentCorners(rawUrl)).corners
+        ? detected.corners
         : [
             { x: 0, y: 0 },
             { x: 1, y: 0 },
@@ -388,13 +435,14 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
     const pg = {
       id: uid('pg'),
       originalUrl: rawUrl,
+      sourceWidth:source.naturalWidth, sourceHeight:source.naturalHeight, cropDetected:detected?.detected ?? null,
       processedUrl: rawUrl,
-      filter: overrides.filter || liveFilter || 'magic',
+      filter: overrides.filter || liveFilter || 'admin_pro',
       filterIntensity: 'medium',
       flattenBook: overrides.flattenBook ?? autoFlatten,
       rotation: 0,
       pageSize: overrides.pageSize || pageSize,
-      adjustments: overrides.adjustments || { contrast: 4, brightness: 0, detail: 14 },
+      adjustments: overrides.adjustments || { contrast: 0, brightness: 0, detail: 20 },
       corners: useCorners,
       ocrText: overrides.sampleOcr || '',
       ocrLines: [],
@@ -408,24 +456,26 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
     return pg;
   };
 
-  const performCapture = useCallback(async () => {
-    if (capturing) return;
+  const performCapture = useCallback(async (nativeUrl = '', demo = false) => {
+    if (captureLock.current) return;
+    if (!nativeUrl && !demo && !(videoRef.current?.videoWidth>0)) { setCaptureNotice('Camera chưa sẵn sàng. Hãy dùng Camera gốc hoặc thử lại.');return; }
+    captureLock.current=true;
     setCapturing(true);
     setShutterFlash(true);
     setTimeout(() => setShutterFlash(false), 140);
     if (soundOn) playShutterClick();
 
     try {
-      const hasLiveVideo = !!(videoRef.current && videoRef.current.videoWidth > 0);
+      const hasLiveVideo = !demo && !!(videoRef.current && videoRef.current.videoWidth > 0);
 
       // ===== MODE: ID CARD (2-step front + back -> A4) =====
       if (captureMode === 'id_card') {
         if (!idFrontUrl) {
-          const front = hasLiveVideo ? grabVideoFrameDataUrl(true) : generateSampleIdCard('front');
+          const front = nativeUrl || (hasLiveVideo ? await takeHighRes(true) : generateSampleIdCard('front'));
           setIdFrontUrl(front);
           return;
         }
-        const back = hasLiveVideo ? grabVideoFrameDataUrl(true) : generateSampleIdCard('back');
+        const back = nativeUrl || (hasLiveVideo ? await takeHighRes(true) : generateSampleIdCard('back'));
         const composedUrl = await composeIdCardA4(
           idFrontUrl,
           back,
@@ -458,7 +508,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
 
       // ===== MODE: BOOK (1 click -> 2 split & flattened pages) =====
       if (captureMode === 'book') {
-        const spreadUrl = hasLiveVideo ? grabVideoFrameDataUrl(false) : generateSampleBookSpread();
+        const spreadUrl = nativeUrl || (hasLiveVideo ? await takeHighRes(false) : generateSampleBookSpread());
         const [firstHalf, secondHalf] = await splitBookSpreadDataUrl(spreadUrl, 0.5, rightToLeftBook);
         const p1 = await buildPageObj(firstHalf, {
           skipDetect: true,
@@ -479,8 +529,8 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
       // ===== MODE: SINGLE / BATCH / WHITEBOARD =====
       let rawUrl = '';
       let sampleOcr = '';
-      if (hasLiveVideo) {
-        rawUrl = grabVideoFrameDataUrl(false);
+      if (nativeUrl) { rawUrl=nativeUrl; } else if (hasLiveVideo) {
+        rawUrl = await takeHighRes(false);
       } else {
         const sample = generateSampleDocument(capturedPages.length % 2 === 0 ? 1 : 2);
         rawUrl = sample.dataUrl;
@@ -497,7 +547,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
         if (oneTapPdf) {
           try {
             const pdfBlob = await buildPdfBlob([newPage], {
-              qualityId: 'hd',
+              qualityId: 'uhd',
               pdfSizeMode: 'a4',
               searchable: false,
             });
@@ -508,7 +558,8 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
       } else {
         setCapturedPages((prev) => [...prev, newPage]);
       }
-    } finally {
+    } catch(err) { setCaptureNotice(err?.message || 'Không xử lý được ảnh, vui lòng thử lại.'); } finally {
+      captureLock.current=false;
       setCapturing(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -564,40 +615,35 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
     const timer = setInterval(() => {
       const video = videoRef.current;
       if (!video || video.videoWidth < 64 || video.videoHeight < 64) return;
-      const scale = Math.min(1, 220 / Math.max(video.videoWidth, video.videoHeight));
+      const scale = Math.min(1, 400 / Math.max(video.videoWidth, video.videoHeight));
+      setViewAspect(video.videoWidth/video.videoHeight);
       probe.width = Math.max(32, Math.round(video.videoWidth * scale));
       probe.height = Math.max(32, Math.round(video.videoHeight * scale));
       probe.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, probe.width, probe.height);
 
+      const quality = analyzeFrame(probe);setFrameQuality(quality);
       const res = detectCornersFromCanvas(probe);
       if (res.detected) {
         setLiveCorners(res.corners);
-        if (autoCapture && prevCornersRef.current && countdown === 0) {
+        if (autoCapture && quality.ready && res.confidence >= .54 && !captureLock.current && prevCornersRef.current && countdown === 0) {
           const maxShift = res.corners.reduce(
             (acc, pt, idx) =>
               Math.max(acc, Math.hypot(pt.x - prevCornersRef.current[idx].x, pt.y - prevCornersRef.current[idx].y)),
             0
           );
-          if (maxShift < 0.03) {
-            setSteadyFrames((prev) => {
-              const next = prev + 1;
-              if (next >= 3) {
-                performCapture();
-                return 0;
-              }
-              return next;
-            });
-          } else {
-            setSteadyFrames(0);
-          }
-        }
+          if (maxShift < 0.018) {
+            stableRef.current++;
+            setSteadyFrames(stableRef.current);
+            if(stableRef.current>=3){stableRef.current=0;setSteadyFrames(0);performCapture();}
+          } else {stableRef.current=0;setSteadyFrames(0);}
+        } else {stableRef.current=0;setSteadyFrames(0);}
         prevCornersRef.current = res.corners;
       } else {
         setLiveCorners(null);
         setSteadyFrames(0);
-        prevCornersRef.current = null;
+        prevCornersRef.current = null;stableRef.current=0;
       }
-    }, 380);
+    }, 460);
     return () => clearInterval(timer);
   }, [edgeDetect, camError, captureMode, autoCapture, countdown, performCapture]);
 
@@ -756,6 +802,15 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
         </div>
       </div>
 
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-900 text-xs">
+        <span className={frameQuality?.ready?'text-emerald-300':'text-amber-200'}>{captureNotice || frameQuality?.message || 'Đặt đủ 4 mép giấy vào camera'}</span>
+        <input ref={nativeInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={async e=>{
+          const file=e.target.files?.[0];e.target.value='';if(!file)return;
+          try {const [url]=await decodeImageFileToDataUrls(file);if(url)await performCapture(url);}
+          catch(err){setCaptureNotice(err?.message||'Không đọc được ảnh');}
+        }}/>
+        <button disabled={capturing} onClick={()=>nativeInput.current?.click()} className="shrink-0 rounded-lg bg-emerald-700 px-3 py-1.5 text-white">Camera gốc · HD</button>
+      </div>
       {/* Live Viewfinder */}
       <div
         onClick={handleTapFocus}
@@ -789,7 +844,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
             <p className="mb-4 text-sm text-slate-400">{camError}</p>
             <div className="flex flex-wrap justify-center gap-2">
               <button
-                onClick={triggerShutter}
+                onClick={()=>performCapture('',true)}
                 className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500"
               >
                 {captureMode === 'book'
@@ -877,15 +932,15 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
             {edgeDetect && captureMode !== 'id_card' && captureMode !== 'book' && (
               <div className="pointer-events-none absolute inset-0">
                 {liveCorners ? (
-                  <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
+                  <svg viewBox={`0 0 ${100*viewAspect} 100`} preserveAspectRatio="xMidYMid meet" className="h-full w-full">
                     <polygon
-                      points={liveCorners.map((c) => `${c.x * 100},${c.y * 100}`).join(' ')}
+                      points={liveCorners.map((c) => `${c.x * 100 * viewAspect},${c.y * 100}`).join(' ')}
                       fill="rgba(16, 185, 129, 0.16)"
                       stroke="#10b981"
                       strokeWidth="0.7"
                     />
                     {liveCorners.map((c, idx) => (
-                      <circle key={idx} cx={c.x * 100} cy={c.y * 100} r="1.4" fill="#10b981" stroke="#ffffff" strokeWidth="0.4" />
+                      <circle key={idx} cx={c.x * 100 * viewAspect} cy={c.y * 100} r="1.4" fill="#10b981" stroke="#ffffff" strokeWidth="0.4" />
                     ))}
                   </svg>
                 ) : (
@@ -911,7 +966,7 @@ export default function CameraModal({ initialMode = 'single', onClose, onCapture
             : liveCorners
             ? steadyFrames > 0
               ? `Giữ yên máy — tự chụp (${steadyFrames}/3)...`
-              : 'Đã nhận diện đủ 4 góc giấy — sẵn sàng chụp'
+              : (frameQuality?.ready ? 'Đủ 4 góc — sẵn sàng chụp' : (frameQuality?.message || 'Đang kiểm tra độ nét'))
             : 'Đưa tài liệu vào khung hoặc chạm màn hình để lấy nét'}
         </div>
 

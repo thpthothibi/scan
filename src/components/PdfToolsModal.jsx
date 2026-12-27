@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { PDFDocument, degrees } from 'pdf-lib';
+import React, { useState, useRef } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,7 +23,9 @@ export default function PdfToolsModal({ initialTool, documents, onAddDocument, o
   const [selectedDocIds, setSelectedDocIds] = useState(() => (documents || []).slice(0, 2).map((d) => d.id));
   const [splitDocId, setSplitDocId] = useState(documents?.[0]?.id || '');
   const [splitRange, setSplitRange] = useState('1');
-  const [qualityId, setQualityId] = useState('hd');
+  const [qualityId, setQualityId] = useState('uhd');
+  const originals=useRef(new Map());
+  const [preserveOriginal,setPreserveOriginal]=useState(true);
   const [pdfSizeMode, setPdfSizeMode] = useState('a4');
   const [workPages, setWorkPages] = useState(() => {
     if (initialTool === 'img2pdf') return [];
@@ -70,6 +73,7 @@ export default function PdfToolsModal({ initialTool, documents, onAddDocument, o
       const createdDocs = [];
       for (const file of files) {
         const pages = await importPdfFile(file, { mode: 'keep_original' });
+        pages.forEach((page,index)=>originals.current.set(page.id,{file,index}));
         const newDoc = {
           id: uid('doc'),
           title: file.name.replace(/\.pdf$/i, ''),
@@ -109,6 +113,7 @@ export default function PdfToolsModal({ initialTool, documents, onAddDocument, o
       for (const file of files) {
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
           const pdfPages = await importPdfFile(file, { mode: 'keep_original' });
+          pdfPages.forEach((page,index)=>originals.current.set(page.id,{file,index}));
           added.push(...pdfPages);
         } else {
           const urls = await decodeImageFileToDataUrls(file);
@@ -183,6 +188,21 @@ export default function PdfToolsModal({ initialTool, documents, onAddDocument, o
         return;
       }
 
+      if(preserveOriginal && pagesToExport.every(p=>originals.current.has(p.id))){
+        // Copy vector pages directly; output is a new PDF and does not preserve digital signatures.
+        const out=await PDFDocument.create(),loaded=new Map();
+        for(const page of pagesToExport){
+          const {file,index}=originals.current.get(page.id);
+          if(!loaded.has(file))loaded.set(file,await PDFDocument.load(await file.arrayBuffer()));
+          const [copied]=await out.copyPages(loaded.get(file),[index]);
+          if(page.rotation)copied.setRotation(degrees((copied.getRotation().angle+page.rotation)%360));
+          out.addPage(copied);
+        }
+        const blob=new Blob([await out.save()],{type:'application/pdf'});
+        onExportReady({blob,filename,pageCount:pagesToExport.length,format:'PDF giữ nội dung vector gốc (không giữ chữ ký số)'});
+        return;
+      }
+      if(preserveOriginal)showToast('Có trang scan hoặc PDF đã lưu cũ: xuất lại dạng ảnh; không giữ chữ ký số.');
       const hasOcr = pagesToExport.some((p) => (p.ocrText || '').trim().length > 0);
       const blob = await buildPdfBlob(pagesToExport, {
         qualityId,
@@ -215,6 +235,7 @@ export default function PdfToolsModal({ initialTool, documents, onAddDocument, o
           </button>
         </div>
 
+        <label className="flex items-start gap-2 border-b border-slate-200 bg-emerald-50 px-5 py-2 text-xs text-emerald-900"><input type="checkbox" checked={preserveOriginal} onChange={e=>setPreserveOriginal(e.target.checked)}/> <span>Giữ nội dung PDF gốc (chỉ các PDF vừa tải vào cửa sổ này). Không giữ chữ ký số; nếu bỏ chọn sẽ xuất theo chất lượng/khổ giấy bên dưới.</span></label>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5">
           <div className="flex flex-wrap gap-1">
             {[

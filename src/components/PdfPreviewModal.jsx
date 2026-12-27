@@ -147,7 +147,7 @@ export default function PdfPreviewModal({
         blob,
         filename: `${safeName}${searchable ? '_OCR' : ''}${password.trim() ? '_baomat' : ''}.pdf`,
         pageCount: doc.pages.length,
-        format: `${searchable ? 'PDF tìm kiếm tiếng Việt' : 'PDF ảnh'}${password.trim() ? ' · Khóa 128-bit' : ''}`,
+        format: `${searchable ? 'PDF tìm kiếm tiếng Việt' : 'PDF ảnh'}${password.trim() ? ' · RC4 128-bit (cũ)' : ''}`,
       });
     } catch (err) {
       showToast('Lỗi tạo PDF: ' + (err?.message || 'Thử lại sau'));

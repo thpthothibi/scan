@@ -1,4 +1,6 @@
 import UTIF from 'utif';
+import { detectPaperEdges } from './scanQuality.js';
+import { enhanceDocumentAsync } from './enhanceAsync.js';
 
 export function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -124,7 +126,7 @@ export function solveHomography(srcPts, dstPts) {
   return [B[0], B[1], B[2], B[3], B[4], B[5], B[6], B[7], 1];
 }
 
-export function detectCornersFromCanvas(canvas) {
+function legacyDetectCorners(canvas) {
   const fallback = [
     { x: 0, y: 0 },
     { x: 1, y: 0 },
@@ -332,6 +334,10 @@ export function detectCornersFromCanvas(canvas) {
   }
 }
 
+export function detectCornersFromCanvas(canvas) {
+  try { return detectPaperEdges(canvas, legacyDetectCorners(canvas)); } catch { return { corners:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}], detected:false, confidence:0 }; }
+}
+
 export async function detectDocumentCorners(src) {
   const fallback = [
     { x: 0, y: 0 },
@@ -341,7 +347,7 @@ export async function detectDocumentCorners(src) {
   ];
   try {
     const img = await loadImage(src);
-    const scale = Math.min(1, 240 / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
+    const scale = Math.min(1, 640 / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(32, Math.round((img.naturalWidth || img.width) * scale));
     canvas.height = Math.max(32, Math.round((img.naturalHeight || img.height) * scale));
@@ -377,18 +383,13 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
   let outW = Math.round(Math.max(dist(corners[0], corners[1]), dist(corners[3], corners[2])));
   let outH = Math.round(Math.max(dist(corners[0], corners[3]), dist(corners[1], corners[2])));
 
-  if (page.pageSize === 'a4') {
-    if (outW > outH * 1.08) {
-      outW = Math.min(maxDim, Math.max(1240, outW));
-      outH = Math.round(outW / 1.41421356);
-    } else {
-      outH = Math.min(maxDim, Math.max(1240, outH));
-      outW = Math.round(outH / 1.41421356);
-    }
-  } else if (page.pageSize === 'auto') {
-    const ratio = outH / Math.max(1, outW);
-    if (ratio > 1.25 && ratio < 1.6) {
-      outH = Math.round(outW * 1.4142);
+  // PDF layout controls paper size. Never stretch an uncropped photo to A4.
+  if (!isFullFrame && page.pageSize === 'a4') {
+    const portrait = outH >= outW;
+    const ratio = Math.max(outW,outH) / Math.max(1,Math.min(outW,outH));
+    if (ratio > 1.29 && ratio < 1.55) {
+      if (portrait) outW = Math.round(outH / Math.SQRT2);
+      else outH = Math.round(outW / Math.SQRT2);
     }
   }
 
@@ -401,14 +402,16 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
   baseCanvas.height = outH;
   const baseCtx = baseCanvas.getContext('2d', { willReadFrequently: true });
 
+  baseCtx.imageSmoothingQuality = 'high';
   if (isFullFrame) {
     baseCtx.drawImage(img, 0, 0, outW, outH);
   } else {
     const workCanvas = document.createElement('canvas');
-    const workScale = Math.min(1, 1800 / Math.max(srcW, srcH, 1));
+    const workScale = Math.min(1, 6000 / Math.max(srcW, srcH, 1), Math.sqrt(24_000_000 / (srcW * srcH)));
     workCanvas.width = Math.max(32, Math.round(srcW * workScale));
     workCanvas.height = Math.max(32, Math.round(srcH * workScale));
     const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    workCtx.imageSmoothingQuality = 'high';
     workCtx.drawImage(img, 0, 0, workCanvas.width, workCanvas.height);
 
     const srcData = workCtx.getImageData(0, 0, workCanvas.width, workCanvas.height).data;
@@ -501,6 +504,8 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
   if (filter !== 'original' || brightness !== 0 || contrast !== 0 || detail > 0 || flattenBook) {
     const imgData = ctx.getImageData(0, 0, w, h);
     const data = imgData.data;
+    const proFilter = ['magic','shadow_free','admin_pro'].includes(filter);
+    if (proFilter) await enhanceDocumentAsync(data,w,h,Math.min(1,intensity));
     const brightOffset = brightness * 2.2;
     const contrastFactor = Math.pow((100 + contrast * 1.5) / 100, 2);
 
@@ -545,10 +550,10 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
     }
 
     let illumGrid = null;
-    const isShadowFree = filter === 'shadow_free';
+    const isShadowFree = false; // Pro filters already perform local illumination normalization
     const gw = isShadowFree ? 32 : 24;
     const gh = isShadowFree ? 42 : 32;
-    if (flattenBook || isShadowFree) {
+    if (flattenBook && !proFilter) {
       illumGrid = new Float32Array(gw * gh);
       const cw = w / gw;
       const ch = h / gh;
@@ -689,32 +694,8 @@ export async function renderProcessedPage(page, maxDim = 1800, overlayOptions = 
           r = avg + (r - avg) * autoSatBoost;
           g = avg + (g - avg) * autoSatBoost;
           b = avg + (b - avg) * autoSatBoost;
-        } else if (filter === 'shadow_free') {
-          // Illumination division already neutralized shadows while keeping red stamps & blue ink vivid
-          const boost = 1 + 0.18 * intensity;
-          r = (r - 128) * boost + 128;
-          g = (g - 128) * boost + 128;
-          b = (b - 128) * boost + 128;
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum > 228) {
-            const t = Math.min(1, ((lum - 228) / 27) * intensity);
-            r = r + (255 - r) * t;
-            g = g + (255 - g) * t;
-            b = b + (255 - b) * t;
-          }
-        } else if (filter === 'magic') {
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (lum > 178 - 18 * intensity) {
-            const whiten = Math.min(1, ((lum - (178 - 18 * intensity)) / 42) * intensity);
-            r = r + (255 - r) * whiten;
-            g = g + (255 - g) * whiten;
-            b = b + (255 - b) * whiten;
-          } else {
-            const boost = 1 + 0.34 * intensity;
-            r = (r - 128) * boost + 128;
-            g = (g - 128) * boost + 128;
-            b = (b - 128) * boost + 128;
-          }
+        } else if (proFilter) {
+          // Already normalized above; avoid double thresholding or washing out colored ink.
         } else if (filter === 'bw' || filter === 'bw_pro') {
           const iw = w + 1;
           const x1 = Math.max(0, x - adaptiveHalf);
@@ -934,7 +915,7 @@ export async function preprocessImageForOcr(sourceUrl, options = {}) {
   } = options;
 
   const img = await loadImage(sourceUrl);
-  const maxDim = mode === 'deep' ? 2200 : 1500;
+  const maxDim = mode === 'deep' ? 3000 : 1800;
   const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1));
   const w = Math.max(64, Math.round((img.naturalWidth || img.width) * scale));
   const h = Math.max(64, Math.round((img.naturalHeight || img.height) * scale));
@@ -1155,14 +1136,14 @@ export async function splitBookSpreadDataUrl(sourceUrl, splitRatio = 0.5, rightT
  */
 export async function composeIdCardA4(frontUrl, backUrl, watermarkText = '') {
   const cv = document.createElement('canvas');
-  cv.width = 1240;
-  cv.height = 1754;
+  cv.width = 2480;
+  cv.height = 3508;
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, cv.width, cv.height);
 
-  const boxW = 780;
-  const boxH = 492;
+  const boxW = 1011;
+  const boxH = 638;
   const left = (cv.width - boxW) / 2;
 
   const drawFittedCard = async (url, topY) => {
@@ -1182,14 +1163,14 @@ export async function composeIdCardA4(frontUrl, backUrl, watermarkText = '') {
     } catch {}
   };
 
-  if (frontUrl) await drawFittedCard(frontUrl, 260);
-  if (backUrl) await drawFittedCard(backUrl, 920);
+  if (frontUrl) await drawFittedCard(frontUrl, 660);
+  if (backUrl) await drawFittedCard(backUrl, 1980);
 
   if (watermarkText && watermarkText.trim()) {
     ctx.save();
     ctx.globalAlpha = 0.24;
     ctx.fillStyle = '#dc2626';
-    ctx.font = 'bold 40px sans-serif';
+    ctx.font = 'bold 64px sans-serif';
     ctx.textAlign = 'center';
     ctx.translate(cv.width / 2, cv.height / 2);
     ctx.rotate(-Math.PI / 6);
@@ -1198,7 +1179,7 @@ export async function composeIdCardA4(frontUrl, backUrl, watermarkText = '') {
     ctx.restore();
   }
 
-  return cv.toDataURL('image/jpeg', 0.92);
+  return cv.toDataURL('image/jpeg', 0.96);
 }
 
 /**

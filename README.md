@@ -1,50 +1,42 @@
-# Quét Văn Bản Pro (v3.0.0 — Chuẩn CamScanner Pro)
+# Quét Văn Bản Pro v4.0 — Scan Pro HD
+Nâng cấp trực tiếp từ v3.0 của chủ ứng dụng. Mục tiêu: ưu tiên chất lượng camera và ảnh scan, giữ những luồng chỉnh sửa tài liệu, OCR, PDF, Word và quản lý hồ sơ đã có.
 
-Ứng dụng web chụp ảnh quét tài liệu, tạo tệp PDF chuyên nghiệp chuẩn **CamScanner**, nhận dạng chữ tiếng Việt (OCR), ghép/tách PDF và xuất Word — chạy trực tiếp trên trình duyệt, không tải dữ liệu lên máy chủ ngoài.
+## Cách chạy và triển khai
+- Dùng thử: giải nén, mở `dist/index.html`. Chế độ mở file HTML có thể bị giới hạn camera, Worker, PWA hoặc nhập PDF tùy trình duyệt.
+- **Khuyến nghị:** triển khai toàn bộ nội dung thư mục `dist/` tại một website HTTPS (GitHub Pages hoặc Cloudflare Pages). Không chỉ chép index.html: phải giữ `vendor/`, `sw.js`, icon, manifest.
+- Bản Deploy.zip có index.html ngay ở gốc, để tải lên Cloudflare Pages hoặc giải nén vào repo GitHub Pages.
+- Muốn cập nhật website cũ: vào tab **Tôi**, sao lưu dữ liệu trước; triển khai ở cùng origin nếu cần tiếp tục IndexedDB cũ. Không xóa bộ nhớ trình duyệt trước khi sao lưu. Thử bản mới trên subpath/site thử nghiệm trước khi đưa vào sử dụng chính thức.
+- Android/Chrome/Edge: cho phép camera; chụp trực tiếp nếu ImageCapture được thiết bị hỗ trợ.
+- iPhone/Safari hoặc trình duyệt không hỗ trợ chụp ảnh tĩnh API: dùng nút **Camera gốc · HD** để chụp hoặc chọn ảnh. Đây là phương án ưu tiên chất lượng.
+- OCR tiếng Việt cần mạng để tải Tesseract.js và dữ liệu ngôn ngữ; HEIC và chia sẻ không dây cũng có phụ thuộc ngoài. Xử lý scan và PDF ảnh chạy tại máy.
 
-## Tính năng chụp ảnh & tạo PDF chuẩn CamScanner (v3.0.0)
+## Các nâng cấp
+- Yêu cầu camera tới 3840 × 2160, ưu tiên tỉ lệ 4:3; dùng độ phân giải thực tế do hệ điều hành/trình duyệt cung cấp. Thử ImageCapture.takePhoto khi khả dụng, fallback khung video. Camera gốc HD là phương án độc lập. Không tự tạo tài liệu mẫu khi camera chưa sẵn sàng, mẫu chỉ khi người dùng chủ động thử.
+- Tự chụp có đánh giá độ sáng, độ nét (Laplacian heuristic), ổn định góc, độ tin cậy; khóa tránh chụp đồng thời. Zoom số không còn tự giảm chi tiết ảnh.
+- Thuật toán nhận diện mép mới viết bằng JavaScript: Sobel, Hough định hướng, lựa chọn bốn cạnh theo điểm tin cậy và diện tích; kiểm lại hình học trên ảnh nguồn, giữ cả ảnh nếu không tin cậy; có cảnh báo để cắt thủ công. Không sử dụng OpenCV.js hay mô hình AI tạo sinh.
+- Bộ lọc **Hành chính Pro**, cập nhật Magic và Khử bóng đổ: cân bằng trắng theo lưới percentile, nội suy thích ứng theo biên bóng, tăng tương phản mềm, giữ màu mực; chạy khâu chuẩn hóa qua Web Worker nội tuyến hỗ trợ fallback. Không biến chữ/con dấu có thật thành nội dung do AI vẽ mới.
+- Nắn phối cảnh từ ảnh nguồn, không thu nhỏ mọi ảnh xuống 1800px. Giới hạn tối đa ảnh làm việc 6000px cạnh dài và 24 triệu điểm ảnh, bản MAX đầu ra 4096px nhằm bảo vệ bộ nhớ. Xem trước nhẹ 1600px; PDF xuất lại từ ảnh nguồn.
+- Chất lượng PDF A4 tối đa 100/150/225/300 PPI theo profile; 300 PPI dùng 2480 × 3508 px khi ảnh nguồn và vùng crop đủ lớn. Không tự nội suy để giả độ nét. Khổ/biên khác A4 sẽ có PPI khác; kiểm tra ảnh thật.
+- Chụp CCCD: bố trí hai mặt trên A4 2480 × 3508; kích thước thẻ danh nghĩa 85.6 × 54mm, có dấu mờ; chế độ camera gốc có thể cần người dùng chụp khít thẻ.
+- OCR dựng lại từ ảnh chất lượng cao trong chế độ sâu thay vì chỉ thumbnail. Không cam kết nhận dạng 100% chính xác.
+- Xuất Word DOCX thực qua docx, Times New Roman, bố cục A4, dựng bảng/cột theo OCR, chèn ảnh nếu chưa nhận dạng.
+- Ghép/tách/sắp xếp các PDF vừa nạp khi bật tùy chọn giữ PDF gốc: dùng pdf-lib copy trang để giữ nội dung vector. Với hồ sơ scan, PDF đã nhập từ trước hoặc trộn ảnh, vẫn có chế độ xuất lại từ ảnh. Tệp PDF mới không bảo toàn chữ ký số.
+- Khi che/chú thích, xóa OCR cũ và không nhúng lớp OCR vào PDF của trang có annotation; DOCX dùng ảnh đã kết xuất cho trang có annotation. File sao lưu/gói chuyển vẫn chứa ảnh nguồn, tuyệt đối không chia sẻ file nguồn nếu cần che dữ liệu.
+- Lưu trữ fallback không cắt bớt tài liệu; xử lý lỗi lưu và ưu tiên bản lưu mới hơn. Tab Tôi có Sao lưu toàn bộ và Nhập bản sao lưu. Nhập sao lưu thêm tài liệu vào thư mục công việc (không ghi đè); file backup có chứa ảnh gốc, cấu hình, chữ ký đã lưu, cần bảo vệ.
+- Bản build v4 đổi tên cache, không xóa cache của ứng dụng khác.
 
-### 1. Camera Studio 5 chế độ chụp chuyên nghiệp
-- **Tài liệu (Single):** Dò 4 góc trực tiếp, vòng tiến trình tự chụp khi giữ yên máy, tùy chọn *1 chạm tải PDF A4*.
-- **Hàng loạt (Batch):** Chụp liên tục nhiều trang kèm thanh **cuộn phim xem lại (Filmstrip Drawer)** để xoay/xóa từng ảnh ngay trong camera trước khi nhấn *Xong*.
-- **Sách (2 trang):** Vạch chia gáy sách ở giữa màn hình, chọn hướng đọc `Trái → Phải` / `Phải → Trái`. 1 lần bấm chụp tự tách đôi thành 2 trang A4 và làm phẳng bóng tối gáy sách.
-- **Thẻ CCCD (2 mặt):** Khung chuẩn ISO `85.6 × 54 mm`, quy trình chụp 2 bước Mặt trước → Mặt sau, tự ghép cân đối lên 1 trang A4 kèm tùy chọn dấu mờ bảo vệ.
-- **Bảng trắng / Slide:** Tự động kích hoạt bộ lọc khử nền bảng, nổi bật nét bút dạ.
-- **Điều khiển camera chuyên nghiệp:** Đèn Flash (Torch), Zoom (`1× / 1.5× / 2×`), lưới căn chỉnh `3×3`, **thước cân bằng góc nghiêng (`Spirit Level`)**, **hẹn giờ chụp (`0s / 3s / 5s`)**, chạm lấy nét (`Tap-to-Focus`), thanh chọn nhanh bộ lọc trực tiếp & âm thanh/hiệu ứng nháy màn trập.
+## Hướng dẫn test với văn bản trường học
+1. Chọn Quét ngay → Camera gốc · HD; đặt trang trên nền tương phản, đủ 4 mép, camera song song giấy, ánh sáng tán đều.
+2. Chọn Hành chính Pro. Nếu còn bóng đổ, thử Khử bóng, hoặc chỉnh cường độ.
+3. Kiểm tra nút So với ảnh gốc, phóng to dấu tiếng Việt, số, con dấu và chữ ký. Nếu báo chưa chắc 4 góc, dùng Cắt 4 góc.
+4. Xuất tệp → Ultra HD tối đa 300 PPI A4 (mặc định mới). Kiểm tra kích thước và khả năng đọc của PDF.
+5. Với tệp PDF đã ký số, giữ bản gốc; không dùng file ghép mới thay thế bản ký số. Mật khẩu hiện tại vẫn là RC4 128-bit cũ, không dùng để bảo vệ dữ liệu nhạy cảm.
+6. Kiểm tra thực tế tối thiểu 10 ảnh: nền sáng/tối, bóng tay, chữ mờ, con dấu, chữ ký xanh, giấy nghiêng, biên bản nhiều trang. Nếu camera bị nhòe/lóa mạnh hãy chụp lại.
 
-### 2. Xử lý ảnh & Bộ lọc màu nâng cao
-- **13 bộ lọc chuyên dụng**, bổ sung 3 bộ lọc chuẩn CamScanner:
-  - **Khử bóng đổ (`shadow_free`):** Phân chia lưới chiếu sáng đa tỷ lệ để xóa bóng tay/điện thoại, giữ nguyên màu con dấu đỏ & chữ ký xanh.
-  - **Đen trắng nét (`bw_pro`):** Thuật toán ngưỡng thích ứng **Bradley-Roth Integral Image** cho nét chữ sắc mịn chuẩn máy photocopy.
-  - **Tiết kiệm mực (`eco_print`):** Nền trắng tinh, giảm độ đậm mực khi in số lượng lớn.
-- **Tách đôi trang sách** ngay trong trình chỉnh sửa cho mọi ảnh trang đôi.
-- **Xóa ngón tay / Vết bẩn thông minh** trong công cụ Chú thích (tự lấy mẫu màu nền giấy xung quanh vùng quét để phủ hòa trộn tự nhiên).
-
-### 3. Xuất PDF chuyên nghiệp & Bảo mật 128-bit thật
-- **Đầy đủ khổ giấy chuẩn:** `A4`, `A3`, `A5`, `B5`, `Letter`, `Legal`, theo từng trang hoặc giữ khổ gốc.
-- **Hướng giấy** (`Tự động / Dọc / Ngang`), **Căn lề in văn phòng** (`0 mm / 8 mm / 15 mm / 22 mm`), chế độ `Vừa khung (không cắt mép)` / `Lấp đầy`.
-- **Đánh số trang linh hoạt** (Góc phải dưới / Giữa dưới / Góc phải trên, 3 định dạng), Đầu trang & Chân trang.
-- **Nén ảnh & Ước tính dung lượng trực tiếp:** 5 mức chất lượng (từ `Siêu nhẹ 100 PPI` gửi Zalo/Email đến `MAX`), kèm thanh trượt tùy chỉnh JPEG `40%–96%`.
-- **Mật khẩu bảo vệ PDF (Mã hóa RC4 128-bit thật chuẩn ISO 32000-1 V=2, R=3):** Mở bằng Adobe Reader / Chrome / Edge sẽ hỏi mật khẩu thật.
-- **Xem trước & In PDF trực tiếp (`PdfPreviewModal`)** mô phỏng đúng lề trắng, tỷ lệ khổ giấy & số trang.
-- **Xuất Ảnh dài liền mạch (`.jpg`)** nối dọc toàn bộ các trang thành 1 ảnh duy nhất để chia sẻ nhanh qua Zalo/Facebook.
-- **Searchable PDF giữ 100% dấu tiếng Việt Unicode** (font Type0 `/Identity-H` + `/ToUnicode` CMap `UTF-16BE`).
-
-### 4. Các tính năng nền tảng giữ nguyên từ v2.9.0
-- Đọc & nhập tệp PDF thật bằng `PDF.js` (giữ sẵn lớp chữ tiếng Việt & tọa độ dòng).
-- Lưu trữ cục bộ dung lượng lớn bằng `IndexedDB`.
-- Kính lúp phóng đại `2.8×` khi cắt 4 góc.
-- Chia sẻ không dây WebRTC P2P & Mã QR chuẩn ISO thật (hỗ trợ cả QR văn bản offline & gói `.qvb.json`).
-- Tiền xử lý OCR đầy đủ (căn thẳng ±6°, cân bằng sáng, lọc trung vị 3×3) & dựng bảng/2 cột khi xuất Word.
-- Giải mã ảnh `.tif/.tiff` nhiều trang & `.heic/.heif`, chuẩn hóa PWA.
-
----
-
-## Cách sử dụng & Triển khai
-- Mở trực tiếp `dist/index.html` hoặc kéo thả `Quet-Van-Ban-Pro-Deploy.zip` lên **Cloudflare Pages → Direct Upload** / **GitHub Pages**.
-- Chế độ lập trình viên:
-```bash
-npm install
-npm run dev
-npm run build
-```
+## Kiểm thử và giới hạn
+- `node tests/scan-quality.test.mjs`: 3 trường hợp góc mô phỏng 220 × 180 cho sai số trung bình 0.44px, kiểm tra ảnh trắng không nhận sai, nền sáng/tối và màu đỏ/xanh.
+- Kiểm thử Chromium tự động với ảnh mô phỏng 3800 × 4600: giao diện nhập ảnh, bộ lọc, tải PDF A4 (ảnh nhúng 2480 × 3508), DOCX đúng cấu trúc ZIP Office, không lỗi JavaScript trong luồng kiểm tra. Luồng chọn file qua Camera gốc HD đã thử với ảnh mô phỏng; tách PDF vector kiểm tra chữ trích xuất còn nguyên, không chứa ảnh raster.
+- Chưa có camera vật lý Android/iOS để đánh giá ImageCapture, tự chụp và chất lượng quang học thật. Chưa đo so sánh với CamScanner. Không đảm bảo phục hồi nét chữ đã mất do rung/mờ.
+- Chưa tích hợp mô hình AI segmentation, OpenCV.js, sửa hình học trang sách cong hoàn chỉnh, mã hóa AES-256, tách IndexedDB thành kho từng trang hay xác thực người nhận P2P. Chức năng mật khẩu RC4 được giữ vì tương thích v3 và có cảnh báo. Các tính năng cũ như OCR CDN, HEIC, WebRTC cần thử trên môi trường thực.
+- Chức năng che thông tin chỉ nên sử dụng trên bản xuất đã kiểm tra; không coi file gốc/gói backup là đã khử thông tin.
+- Kiểm thử: `npm ci`, `npm run build`, `npm run dev`. Script browser `tests/smoke.py` yêu cầu Python Playwright, Pillow, PyMuPDF, Chromium (biến CHROMIUM_PATH) và server HTTP trỏ dist (QVB_URL mặc định http://127.0.0.1:8767/).

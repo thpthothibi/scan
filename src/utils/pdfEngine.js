@@ -1,3 +1,4 @@
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, ImageRun } from 'docx';
 import { PDF_MARGINS, PDF_PAGE_SIZES, PDF_QUALITIES, uid } from '../constants.js';
 import { detectDocumentCorners, renderProcessedPage } from './imageProcessing.js';
 import { createPdfEncryptor } from './pdfEncrypt.js';
@@ -53,8 +54,8 @@ export async function importPdfFile(file, options = {}) {
     onProgress?.(pageNum, numPages);
     const pdfPage = await pdf.getPage(pageNum);
     const baseViewport = pdfPage.getViewport({ scale: 1 });
-    const targetMax = 1900;
-    const scale = Math.min(2.4, Math.max(1.2, targetMax / Math.max(baseViewport.width, baseViewport.height, 1)));
+    const targetMax = 3508;
+    const scale = Math.min(4.2, Math.max(1.2, targetMax / Math.max(baseViewport.width, baseViewport.height, 1)));
     const viewport = pdfPage.getViewport({ scale });
 
     const canvas = document.createElement('canvas');
@@ -229,12 +230,12 @@ end`;
 /**
  * Estimates final PDF file size in KB based on page count, resolution, and JPEG quality.
  */
-export function estimatePdfSizeKB(pages, qualityId = 'hd', customJpegQuality = null) {
+export function estimatePdfSizeKB(pages, qualityId = 'uhd', customJpegQuality = null) {
   const quality = PDF_QUALITIES.find((q) => q.id === qualityId) || PDF_QUALITIES[2] || PDF_QUALITIES[0];
   const jq = typeof customJpegQuality === 'number' ? customJpegQuality : quality.jpegQuality;
   const count = Math.max(1, pages?.length || 1);
   // Empirical compressed scan page size heuristic (KB/page)
-  const scaleRatio = (quality.maxDim / 1860) ** 1.45;
+  const scaleRatio = (quality.maxDim / 2631) ** 1.45;
   const qualityRatio = Math.pow(jq / 0.82, 1.85);
   const perPageKB = Math.max(24, Math.min(2400, 145 * scaleRatio * qualityRatio));
   return Math.round(perPageKB * count + 18);
@@ -285,7 +286,7 @@ function formatPageNumLabel(format, idx, total) {
 export async function buildPdfBlob(pages, options = {}) {
   const {
     title = 'Tai lieu scan',
-    qualityId = 'hd',
+    qualityId = 'uhd',
     customJpegQuality = null,
     pdfSizeMode = 'a4',
     orientation = 'auto',
@@ -380,8 +381,8 @@ export async function buildPdfBlob(pages, options = {}) {
       pageNumLabel,
       headerText: marginPt > 0 ? headerText : '',
       footerText: marginPt > 0 ? footerText : '',
-      ocrText: page.ocrText || '',
-      ocrLines: Array.isArray(page.ocrLines) ? page.ocrLines : [],
+      ocrText: page.annotationUrl ? '' : (page.ocrText || ''),
+      ocrLines: !page.annotationUrl && Array.isArray(page.ocrLines) ? page.ocrLines : [],
     });
   }
 
@@ -676,41 +677,38 @@ function renderLinesAsHtml(text, ocrLines, readingOrder, esc) {
   return rawLines.map((line) => `<p style="margin:0 0 6pt 0;line-height:1.45;">${esc(line) || '&nbsp;'}</p>`).join('');
 }
 
-export function buildWordBlob(title, pages, readingOrder = 'auto') {
-  const esc = (s) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const orderLabels = {
-    auto: 'Tự động nhận hàng / bảng & đoạn văn',
-    row: 'Ưu tiên dựng bảng theo hàng',
-    column: 'Chia bố cục theo cột văn bản',
-  };
-
-  const sections = pages
-    .map((page, idx) => {
-      const text = (page.ocrText || '').trim();
-      const content = text
-        ? renderLinesAsHtml(text, page.ocrLines, readingOrder, esc)
-        : `<p style="color:#64748b;font-style:italic;">[Trang ${idx + 1} chưa được nhận dạng văn bản. Chèn ảnh bản quét:]</p><p><img src="${page.processedUrl || page.originalUrl}" style="max-width:100%;height:auto;" /></p>`;
-      const br = idx < pages.length - 1 ? '<br clear="all" style="page-break-before:always" />' : '';
-      return `<div class="page-section">${content}</div>${br}`;
-    })
-    .join('\n');
-
-  const html = `<!DOCTYPE html>
-<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="vi">
-<head>
-<meta charset="utf-8" />
-<title>${esc(title)}</title>
-<style>
-  body { font-family: 'Times New Roman', serif; font-size: 13pt; color: #111827; margin: 2cm; }
-  p { mso-line-height-rule: exactly; }
-  table { border-collapse: collapse; width: 100%; }
-</style>
-</head>
-<body>
-  <div style="font-size:9pt;color:#64748b;margin-bottom:12pt;">Xuất từ Quét Văn Bản Pro · Chế độ bố cục: ${esc(orderLabels[readingOrder] || readingOrder)}</div>
-  ${sections}
-</body>
-</html>`;
-
-  return new Blob(['\uFEFF', html], { type: 'application/msword;charset=utf-8' });
+export async function buildWordBlob(title, pages, readingOrder = 'auto') {
+  const para = text => new Paragraph({children:[new TextRun({text:String(text||''),font:'Times New Roman',size:26})],spacing:{after:80}});
+  const sections=[];
+  for (const page of pages) {
+    const children=[],text=page.annotationUrl?'':(page.ocrText||'').trim();
+    if(text){
+      let pending=[];
+      const flush=()=>{
+        if(!pending.length)return;
+        if(pending.length<2 && readingOrder!=='row')children.push(para(pending[0].join(' | ')));
+        else {
+          const cols=Math.max(...pending.map(r=>r.length));
+          children.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:pending.map(r=>new TableRow({children:Array.from({length:cols},(_,i)=>new TableCell({children:[para(r[i]||'')]}))}))}));
+        }
+        pending=[];
+      };
+      if(readingOrder==='column'&&Array.isArray(page.ocrLines)&&page.ocrLines.length>=4){
+        const left=[],right=[];
+        for(const l of page.ocrLines){const mid=((l.bbox?.x0||0)+(l.bbox?.x1||1))/2;((l.bbox?.x1-l.bbox?.x0)<.56&&mid>=.52?right:left).push(para(l.text));}
+        if(left.length&&right.length)children.push(new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[new TableRow({children:[new TableCell({children:left}),new TableCell({children:right})]})]}));
+      }
+      if(!children.length)for(const line of text.split('\n')){
+        const cells=readingOrder==='column'?null:splitTableCells(line);
+        if(cells)pending.push(cells);else{flush();children.push(para(line));}
+      }
+      flush();
+    }else{
+      const canvas=await renderProcessedPage(page,1800),url=canvas.toDataURL('image/jpeg',.93);
+      const data=base64ToBytes(url.split(',')[1]),scale=Math.min(600/canvas.width,800/canvas.height,1);
+      children.push(new Paragraph({children:[new ImageRun({type:'jpg',data,transformation:{width:Math.round(canvas.width*scale),height:Math.round(canvas.height*scale)}})]}));
+    }
+    sections.push({properties:{page:{size:{width:11906,height:16838},margin:{top:1134,right:1134,bottom:1134,left:1134}}},children:children.length?children:[para('')]});
+  }
+  return Packer.toBlob(new Document({title,creator:'Quét Văn Bản Pro v4.0',sections,styles:{default:{document:{run:{font:'Times New Roman',size:26}}}}}));
 }

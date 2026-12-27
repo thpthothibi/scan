@@ -3,8 +3,9 @@ export const IDB_NAME = 'quet_van_ban_pro_db_v2';
 export const IDB_STORE = 'app_state';
 
 export const FILTERS = [
+  { id: 'admin_pro', name: 'Hành chính Pro', desc: 'Cân bằng nền cục bộ; ưu tiên màu con dấu và chữ ký' },
   { id: 'auto', name: 'Tự động', desc: 'Cân bằng trắng & tương phản thông minh' },
-  { id: 'magic', name: 'Màu kỳ diệu', desc: 'Tăng sắc nét chữ, con dấu & làm trắng nền kiểu CamScanner' },
+  { id: 'magic', name: 'Màu kỳ diệu', desc: 'Cân bằng nền cục bộ và bảo toàn mực màu' },
   { id: 'shadow_free', name: 'Khử bóng đổ', desc: 'Xóa bóng tay/điện thoại, giữ chữ & màu tự nhiên' },
   { id: 'bw_pro', name: 'Đen trắng nét', desc: 'Ngưỡng cục bộ siêu nét, khử bóng chuẩn photocopy' },
   { id: 'eco_print', name: 'Tiết kiệm mực', desc: 'Nền trắng tinh, giảm độ đậm mực khi in số lượng lớn' },
@@ -19,11 +20,11 @@ export const FILTERS = [
 ];
 
 export const PDF_QUALITIES = [
-  { id: 'tiny', label: 'Siêu nhẹ · 100 PPI (gửi nhanh Zalo/Email)', jpegQuality: 0.52, maxDim: 960 },
-  { id: 'eco', label: 'Tiết kiệm · 150 PPI', jpegQuality: 0.65, maxDim: 1240 },
-  { id: 'hd', label: 'HD · 225 PPI', jpegQuality: 0.82, maxDim: 1860 },
-  { id: 'uhd', label: 'Ultra HD · 300 PPI', jpegQuality: 0.92, maxDim: 2480 },
-  { id: 'max', label: 'MAX · giữ độ phân giải đã xử lý', jpegQuality: 0.96, maxDim: 4096 },
+  { id: 'tiny', label: 'Siêu nhẹ · tối đa 100 PPI A4', jpegQuality: 0.66, maxDim: 1169 },
+  { id: 'eco', label: 'Tiết kiệm · tối đa 150 PPI A4', jpegQuality: 0.78, maxDim: 1754 },
+  { id: 'hd', label: 'HD · tối đa 225 PPI A4', jpegQuality: 0.90, maxDim: 2631 },
+  { id: 'uhd', label: 'Ultra HD · tối đa 300 PPI A4', jpegQuality: 0.94, maxDim: 3508 },
+  { id: 'max', label: 'MAX · tối đa 4096 px; không nội suy tăng kích thước', jpegQuality: 0.96, maxDim: 4096 },
 ];
 
 export const PDF_PAGE_SIZES = [

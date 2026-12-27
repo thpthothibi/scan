@@ -1,4 +1,4 @@
-import { loadImage, preprocessImageForOcr } from './imageProcessing.js';
+import { loadImage, preprocessImageForOcr, renderProcessedPage } from './imageProcessing.js';
 
 let tesseractPromise = null;
 
@@ -59,7 +59,8 @@ export async function recognizePageOcr(page, options = {}) {
   onStatus?.(mode === 'deep' ? 'Đang tiền xử lý ảnh độ nét cao cho OCR...' : 'Đang chuẩn bị ảnh nhận dạng...');
   onProgress?.(6);
 
-  const sourceUrl = page.processedUrl || page.originalUrl;
+  const rendered = await renderProcessedPage(page, mode === 'deep' ? 3000 : 1800);
+  const sourceUrl = rendered.toDataURL('image/jpeg',0.96);
   const preparedUrl = await preprocessImageForOcr(sourceUrl, {
     mode,
     deskew,

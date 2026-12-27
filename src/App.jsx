@@ -97,10 +97,10 @@ import {
 export default function App() {
   const [appConfig, setAppConfig] = useState({
     brandName: 'Quét Văn Bản Pro',
-    version: '3.0.0 · Chuẩn CamScanner Pro',
+    version: '4.0.0 · Scan Pro HD',
     accentId: 'blue',
-    defaultQuality: 'hd',
-    defaultFilter: 'auto',
+    defaultQuality: 'uhd',
+    defaultFilter: 'admin_pro',
     autoCrop: true,
     ocrLang: 'both',
   });
@@ -148,7 +148,7 @@ export default function App() {
   const ocrCancelRef = useRef(false);
 
   // Export settings (CamScanner Pro PDF options)
-  const [exportQuality, setExportQuality] = useState('hd');
+  const [exportQuality, setExportQuality] = useState('uhd');
   const [exportCustomJpeg, setExportCustomJpeg] = useState(null);
   const [exportSizeMode, setExportSizeMode] = useState('a4');
   const [exportOrientation, setExportOrientation] = useState('auto');
@@ -192,6 +192,7 @@ export default function App() {
 
   const [toast, setToast] = useState('');
   const toastTimerRef = useRef(null);
+  const backupInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const pdfInputRef = useRef(null);
   const replaceImgRef = useRef(null);
@@ -215,12 +216,12 @@ export default function App() {
       let hasDocs = false;
       if (saved) {
         if (saved.appConfig) {
-          setAppConfig((prev) => ({ ...prev, ...saved.appConfig }));
+          setAppConfig((prev) => ({ ...prev, ...saved.appConfig, version: '4.0.0 · Scan Pro HD' }));
           if (saved.appConfig.defaultQuality) setExportQuality(saved.appConfig.defaultQuality);
         }
         if (Array.isArray(saved.savedSignatures)) setSavedSignatures(saved.savedSignatures);
         if (Array.isArray(saved.folders) && saved.folders.length) setFolders(saved.folders);
-        if (Array.isArray(saved.documents) && saved.documents.length) {
+        if (Array.isArray(saved.documents)) {
           setDocuments(saved.documents);
           hasDocs = true;
         }
@@ -309,7 +310,7 @@ export default function App() {
       documents,
     }).then((res) => {
       if (!res.ok) {
-        showToast('Cảnh báo: Bộ nhớ trình duyệt sắp đầy, hãy xuất PDF để sao lưu.');
+        showToast('CẢNH BÁO: Chưa lưu được toàn bộ hồ sơ. Hãy sao lưu ngay trước khi đóng trang.');
       }
     });
   }, [hydrated, appConfig, folders, savedSignatures, documents, showToast]);
@@ -414,12 +415,12 @@ export default function App() {
             id: uid('pg'),
             originalUrl: url,
             processedUrl: url,
-            filter: appConfig.defaultFilter || 'auto',
+            filter: appConfig.defaultFilter || 'admin_pro',
             filterIntensity: 'medium',
             flattenBook: appConfig.autoCrop !== false,
             rotation: 0,
             pageSize: 'a4',
-            adjustments: { contrast: 4, brightness: 0, detail: 14 },
+            adjustments: { contrast: 0, brightness: 0, detail: 20 },
             corners: [
               { x: 0, y: 0 },
               { x: 1, y: 0 },
@@ -433,8 +434,9 @@ export default function App() {
           try {
             if (appConfig.autoCrop !== false) {
               const det = await detectDocumentCorners(url);
-              page = { ...page, corners: det.corners, flattenBook: true, pageSize: 'a4' };
+              page = { ...page, corners: det.corners, cropDetected:det.detected, flattenBook: true, pageSize: 'a4' };
             }
+            const img=new Image();img.src=url;await img.decode();page.sourceWidth=img.naturalWidth;page.sourceHeight=img.naturalHeight;
             const rendered = await renderProcessedPage(page, 1600);
             page.processedUrl = rendered.toDataURL('image/jpeg', 0.92);
           } catch {}
@@ -530,7 +532,8 @@ export default function App() {
 
   const updateActivePage = async (patch, reRender = true) => {
     if (!activeDoc || !activePage) return;
-    const updated = { ...activePage, ...patch };
+    const invalidateOcr = ['corners','rotation','annotationUrl','originalUrl'].some(k=>Object.hasOwn(patch,k));
+    const updated = { ...activePage, ...patch, ...(invalidateOcr ? {ocrText:'',ocrLines:[],prevOcrText:'',sampleOcr:''}: {}) };
     if (reRender) {
       setProcessingPage(true);
       try {
@@ -896,16 +899,16 @@ export default function App() {
           setExportingWord(false);
         }
 
-        const blob = buildWordBlob(activeDoc.title, pagesForWord, readingOrder);
+        const blob = await buildWordBlob(activeDoc.title, pagesForWord, readingOrder);
         setExportResult({
           blob,
-          filename: `${safeName}.doc`,
+          filename: `${safeName}.docx`,
           pageCount: pagesForWord.length,
-          format: 'Word (.doc)',
+          format: 'Word (.docx)',
         });
       } else if (format === 'txt') {
         const txt = activeDoc.pages
-          .map((p, idx) => `=== TRANG ${idx + 1} ===\n${(p.ocrText || '').trim()}`)
+          .map((p, idx) => `=== TRANG ${idx + 1} ===\n${p.annotationUrl ? '[Trang có chú thích/che thông tin — không xuất lớp chữ cũ]' : (p.ocrText || '').trim()}`)
           .join('\n\n');
         const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
         setExportResult({
@@ -954,7 +957,7 @@ export default function App() {
           blob,
           filename: `${safeName}${isSearchable ? '_OCR' : ''}${hasPass ? '_baomat' : ''}.pdf`,
           pageCount: activeDoc.pages.length,
-          format: `${isSearchable ? 'PDF có thể tìm kiếm (Tiếng Việt)' : 'PDF ảnh'}${hasPass ? ' · Khóa 128-bit' : ''}`,
+          format: `${isSearchable ? 'PDF có thể tìm kiếm (Tiếng Việt)' : 'PDF ảnh'}${hasPass ? ' · RC4 128-bit (cũ)' : ''}`,
         });
       }
     } catch (err) {
@@ -1193,7 +1196,8 @@ export default function App() {
                     const det = await detectDocumentCorners(pg.originalUrl);
                     const updated = {
                       ...pg,
-                      corners: det.corners,
+                      corners: det.detected ? det.corners : pg.corners,
+                      cropDetected:det.detected, ocrText:'',ocrLines:[],prevOcrText:'',
                       pageSize: 'a4',
                       flattenBook: true,
                       filter: pg.filter === 'original' ? 'magic' : pg.filter,
@@ -1204,7 +1208,7 @@ export default function App() {
                   setDocuments((prev) =>
                     prev.map((d) => (d.id === activeDoc.id ? { ...d, pages: next, updatedAt: Date.now() } : d))
                   );
-                  showToast('Đã tự động nhận diện 4 góc, làm phẳng và chuẩn hóa toàn bộ sang A4!');
+                  showToast('Đã xử lý A4. '+next.filter(p=>p.cropDetected===false).length+' trang cần kiểm tra/cắt góc thủ công.');
                 } finally {
                   setProcessingPage(false);
                 }
@@ -1231,6 +1235,11 @@ export default function App() {
 
         <div className="flex flex-1 flex-col lg:flex-row">
           <div className="flex flex-1 flex-col items-center justify-between p-3 sm:p-5">
+            {(activePage.sourceWidth || activePage.cropDetected===false) && <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-xs">
+              {activePage.sourceWidth && <span className="rounded-md bg-white border border-slate-200 px-2 py-1 text-slate-600">Ảnh nguồn {activePage.sourceWidth} × {activePage.sourceHeight} px · {(activePage.sourceWidth*activePage.sourceHeight/1e6).toFixed(1)} MP</span>}
+              {activePage.cropDetected===false && <button onClick={()=>setCropOpen(true)} className="rounded-md bg-amber-100 px-2 py-1 text-amber-900">Chưa chắc chắn 4 góc — kiểm tra cắt giấy</button>}
+            </div>}
+
             <div className="mb-3 flex w-full max-w-2xl flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-medium text-slate-600">
                 Trang {activePageIdx + 1} / {activeDoc.pages.length} · Bộ màu:{' '}
@@ -1472,7 +1481,7 @@ export default function App() {
                       <BookOpen className="h-4 w-4 text-blue-600" />
                       <div>
                         <div className="text-sm font-medium text-slate-900">Làm phẳng trang sách</div>
-                        <div className="text-xs text-slate-500">Cân bằng sáng vùng gáy sách & viền cong</div>
+                        <div className="text-xs text-slate-500">Cân bằng ánh sáng vùng gáy; không sửa hình học trang cong</div>
                       </div>
                     </div>
                     <button
@@ -2143,7 +2152,7 @@ export default function App() {
                     <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5">
                       <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-900">
                         <Lock className="h-3.5 w-3.5 text-amber-600" />
-                        Mật khẩu bảo vệ PDF (Mã hóa 128-bit thật)
+                        Mật khẩu PDF (RC4 128-bit cũ — không dùng cho dữ liệu nhạy cảm)
                       </label>
                       <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2 py-1">
                         <input
@@ -2204,10 +2213,10 @@ export default function App() {
                         </div>
                         <div className="flex-1">
                           <div className="text-sm font-semibold text-slate-900">
-                            {exportingWord ? 'Đang tự động đọc chữ & tạo Word...' : 'Word có thể chỉnh sửa (.doc)'}
+                            {exportingWord ? 'Đang tự động đọc chữ & tạo Word...' : 'Word có thể chỉnh sửa (.docx)'}
                           </div>
                           <div className="text-xs text-slate-500">
-                            Giữ nguyên bảng biểu & đoạn văn nhận dạng để soạn thảo tiếp
+                            Dựng lại bảng biểu và đoạn văn từ kết quả OCR; kiểm tra bố cục sau xuất
                           </div>
                         </div>
                         <Download className="h-4 w-4 text-slate-400" />
@@ -2296,7 +2305,7 @@ export default function App() {
             onCancel={() => setAnnotateTool(null)}
             onApply={(dataUrl) => {
               setAnnotateTool(null);
-              updateActivePage({ annotationUrl: dataUrl });
+              updateActivePage({ annotationUrl: dataUrl, ocrText: '', ocrLines: [], prevOcrText: '', sampleOcr: '' });
               showToast(dataUrl ? 'Đã lưu lớp chú thích & che mờ lên trang!' : 'Đã xóa lớp chú thích.');
             }}
           />
@@ -2373,7 +2382,7 @@ export default function App() {
             onCancel={() => setCropOpen(false)}
             onApply={(corners, docType) => {
               setCropOpen(false);
-              const patch = { corners, docType: docType || 'page' };
+              const patch = { corners, cropDetected: true, docType: docType || 'page' };
               if (docType === 'whiteboard') patch.filter = 'whiteboard';
               else if (docType === 'photo') patch.filter = 'photo';
               else if (docType === 'page') patch.pageSize = 'a4';
@@ -2585,6 +2594,15 @@ export default function App() {
   // ================= DASHBOARD / HOME VIEW =================
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
+      <input ref={backupInputRef} type="file" accept=".json" className="hidden" onChange={async e=>{
+        const f=e.target.files?.[0];e.target.value='';if(!f)return;
+        try{
+          const backup=JSON.parse(await f.text());
+          if(backup.format!=='QVB_FULL_BACKUP_V4'||!Array.isArray(backup.documents)||!backup.documents.every(d=>typeof d.title==='string'&&Array.isArray(d.pages)&&d.pages.every(p=>typeof p.originalUrl==='string'&&p.originalUrl.startsWith('data:image/'))))throw new Error('Bản sao lưu không hợp lệ');
+          const imported=backup.documents.map(d=>({...d,id:uid('doc'),folderId:'work',pages:d.pages.map(p=>({...p,id:uid('pg')}))}));
+          setDocuments(prev=>[...imported,...prev]);showToast('Đã nhập thêm '+imported.length+' hồ sơ, không ghi đè dữ liệu hiện có.');
+        }catch(err){showToast(err?.message||'Không đọc được bản sao lưu');}
+      }}/>
       <input
         ref={fileInputRef}
         type="file"
@@ -3017,7 +3035,7 @@ export default function App() {
             <div className="space-y-6">
               {[
                 {
-                  group: 'Quét chuẩn CamScanner',
+                  group: 'Quét tài liệu Pro',
                   items: [
                     {
                       title: 'Quét tài liệu',
@@ -3108,7 +3126,7 @@ export default function App() {
                       onClick: () => setPdfToolsOpen('merge'),
                     },
                     {
-                      title: 'Thành Word (.doc)',
+                      title: 'Thành Word (.docx)',
                       desc: 'Chuyển nội dung tài liệu quét sang định dạng Word giữ bảng biểu',
                       icon: FileType,
                       color: 'bg-blue-50 text-blue-700',
@@ -3229,6 +3247,10 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+      <div className="flex flex-wrap gap-2 rounded-xl bg-slate-50 p-2 border border-slate-200 text-sm">
+        <button title="Tải bản sao lưu toàn bộ tài liệu và ảnh gốc" onClick={()=>downloadBlob(new Blob([JSON.stringify({format:'QVB_FULL_BACKUP_V4',documents,folders,appConfig,savedSignatures,createdAt:new Date().toISOString()})],{type:'application/json'}),'QVB_Backup_'+new Date().toISOString().slice(0,10)+'.json')} className="rounded-md px-2 py-1 text-blue-700 hover:bg-blue-50">Sao lưu toàn bộ</button>
+        <button title="Nhập tài liệu từ bản sao lưu, giữ nguyên tài liệu hiện tại" onClick={()=>backupInputRef.current?.click()} className="rounded-md px-2 py-1 text-blue-700 hover:bg-blue-50">Nhập bản sao lưu</button>
+      </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-600">Chất lượng xuất PDF mặc định</label>
                   <select
