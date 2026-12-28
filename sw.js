@@ -1,6 +1,6 @@
-const CACHE_NAME='quet-van-ban-pro-v6.1:'+self.registration.scope;
-const CORE=['./','./index.html','./manifest.webmanifest','./icon.svg','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs','./vendor/opencv.js','./vendor/vision-worker.js','./vendor/vision-core.js','./vendor/paper-model.js'];
-const OPTIONAL=['./vendor/ocr/tesseract-5.1.1.min.js','./vendor/ocr/worker-5.1.1.min.js','./vendor/ocr/tesseract-core-lstm-5.1.1.wasm.js','./vendor/ocr/eng.traineddata.gz','./vendor/ocr/vie.traineddata.gz','./vendor/heic/heic2any-0.0.4.min.js'];
+const CACHE_NAME='quet-van-ban-pro-v6.4:'+self.registration.scope;
+const CORE=['./','./index.html','./manifest.webmanifest','./icon.svg','./vendor/vision-worker.js','./vendor/vision-core.js','./vendor/paper-model.js',"./assets/index-oP0xw1up.css","./assets/index-CzTwpG2b.js"];
+const OPTIONAL=['./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs','./vendor/opencv.js','./vendor/ocr/tesseract-5.1.1.min.js','./vendor/ocr/worker-5.1.1.min.js','./vendor/ocr/tesseract-core-lstm-5.1.1.wasm.js','./vendor/ocr/eng.traineddata.gz','./vendor/ocr/vie.traineddata.gz','./vendor/heic/heic2any-0.0.4.min.js',"./assets/UTIF-C8jl_N8I.js","./assets/dist-CSkNp9-8.js","./assets/es-6BaAv0vz.js","./assets/index-DMQTJy3b.js","./assets/bundler-CeUKqI47.js"];
 const optional=new Set(OPTIONAL.map(p=>new URL(p,self.registration.scope).href));
 const allow=new Set(CORE.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(CORE)));self.skipWaiting();});
