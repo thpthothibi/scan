@@ -1,0 +1,19 @@
+Quét Văn Bản Pro 7.0 – Offline model distribution
+
+doc.onnx – DocAligner LCNet-100, DocsaidLab, Apache License 2.0.
+https://github.com/DocsaidLab/DocAligner
+Unchanged weights from quadscan 1.1.0. The browser heatmap decoder and
+preprocessing were adapted for QVB. See quadscan-license.txt (MIT).
+https://github.com/storrealbac/quadscan
+
+uv0.bin and uv1.bin – modified PaddlePaddle UVDoc_onnx, Apache License 2.0.
+https://huggingface.co/PaddlePaddle/UVDoc_onnx/tree/3bcf535371727d11e783101f79a504c68848aae3
+QVB modified inference.onnx to output the displacement grid at
+p2o.pd_op.add.41.0, removing downstream resampling and unused initializers.
+The model is split at byte 16000000. QVB interpolates the grid and samples
+the document at output resolution in JavaScript. No retraining.
+Both models are distributed with Apache-2.0.txt.
+
+ONNX Runtime Web 1.22.0, Microsoft, MIT.
+https://github.com/microsoft/onnxruntime
+See ort-license.txt and ThirdPartyNotices.txt.
