@@ -1,6 +1,6 @@
-const CACHE_NAME='quet-van-ban-pro-v7.0:'+self.registration.scope;
-const CORE=['./','./index.html','./manifest.webmanifest','./icon.svg','./vendor/vision-worker.js','./vendor/vision-core.js','./vendor/paper-model.js',"./assets/index-4f6NJCyv.css","./assets/index-CY8knvk7.js"];
-const OPTIONAL=['./vendor/ai/worker.mjs','./vendor/ai/ort.wasm.bundle.min.mjs','./vendor/ai/ort-wasm-simd-threaded.mjs','./vendor/ai/ort-wasm-simd-threaded.wasm','./vendor/ai/doc.onnx','./vendor/ai/uv0.bin','./vendor/ai/uv1.bin','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs','./vendor/opencv.js','./vendor/ocr/tesseract-5.1.1.min.js','./vendor/ocr/worker-5.1.1.min.js','./vendor/ocr/tesseract-core-lstm-5.1.1.wasm.js','./vendor/ocr/eng.traineddata.gz','./vendor/ocr/vie.traineddata.gz','./vendor/heic/heic2any-0.0.4.min.js',"./assets/qvb-UTIF-Dsn51-ko.js","./assets/qvb-dist-CSkNp9-8.js","./assets/qvb-es-4bcom1bs.js","./assets/qvb-index-DMQTJy3b.js","./assets/qvb-bundler-BgtYH2uL.js","./assets/qvb-papaparse.min-CWtxH_jA.js","./assets/qvb-exceljs.min-Dw7hF0fN.js","./assets/qvb-pptxgen.es-B9mAJg4J.js","./assets/qvb-jszip.min-Dbyd-oV1.js","./assets/qvb-_commonjs-dynamic-modules-TDtrdbi3.js","./assets/qvb-__vite-browser-external-BIHI7g3E.js"];
+const CACHE_NAME='quet-van-ban-pro-v8.0:'+self.registration.scope;
+const CORE=['./','./index.html','./manifest.webmanifest','./icon.svg','./vendor/vision-worker.js','./vendor/vision-core.js','./vendor/paper-model.js',"./assets/index-D3lBLvEw.css","./assets/index-CVCBUr_n.js"];
+const OPTIONAL=['./vendor/ai/worker.mjs','./vendor/ai/ort.wasm.bundle.min.mjs','./vendor/ai/ort-wasm-simd-threaded.mjs','./vendor/ai/ort-wasm-simd-threaded.wasm','./vendor/ai/doc.onnx','./vendor/ai/uv0.bin','./vendor/ai/uv1.bin','./vendor/pdf.min.mjs','./vendor/pdf.worker.min.mjs','./vendor/opencv.js','./vendor/ocr/tesseract-5.1.1.min.js','./vendor/ocr/worker-5.1.1.min.js','./vendor/ocr/tesseract-core-lstm-5.1.1.wasm.js','./vendor/ocr/eng.traineddata.gz','./vendor/ocr/vie.traineddata.gz','./vendor/heic/heic2any-0.0.4.min.js',"./assets/qvb-UTIF-BJBkVKQO.js","./assets/qvb-dist-CSkNp9-8.js","./assets/qvb-es-CZ8NN3pI.js","./assets/qvb-index-DMQTJy3b.js","./assets/qvb-bundler-DcPZvS1x.js","./assets/qvb-papaparse.min-OzPpcO3v.js","./assets/qvb-exceljs.min-CYy2dzCV.js","./assets/qvb-pptxgen.es-CW_0ojdY.js","./assets/qvb-jszip.min-C1ZSPcew.js","./assets/qvb-_commonjs-dynamic-modules-TDtrdbi3.js","./assets/qvb-__vite-browser-external-BIHI7g3E.js"];
 const optional=new Set(OPTIONAL.map(p=>new URL(p,self.registration.scope).href));
 const allow=new Set(CORE.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(CORE)));self.skipWaiting();});
@@ -13,4 +13,30 @@ self.addEventListener('fetch',e=>{
  if(optional.has(r.url)){e.respondWith((async()=>{const c=await caches.open(CACHE_NAME);const cached=await c.match(r);if(cached)return cached;const response=await fetch(r);if(response.ok)await c.put(r,response.clone()).catch(()=>{});return response;})());return;}
  if(!allow.has(r.url))return;
  e.respondWith((async()=>{const c=await caches.open(CACHE_NAME);return (await c.match(r))||fetch(r);})());
+});
+
+// Only application assets from this build can be requested.
+let preparing=false;
+self.addEventListener('message',e=>{
+ const port=e.ports[0];
+ if(e.data!=='QVB_PREPARE_80'||!port)return;
+ if(preparing){port.postMessage({error:'Đang tải ở cửa sổ khác.'});return;}
+ preparing=true;
+ e.waitUntil((async()=>{
+  try{
+   const cache=await caches.open(CACHE_NAME);
+   let done=0;
+   for(const url of optional){
+    port.postMessage({done,total:optional.size});
+    if(!await cache.match(url)){
+     const res=await fetch(url);
+     if(!res.ok||res.redirected||/text\/html/i.test(res.headers.get('content-type')||''))throw Error();
+     await cache.put(url,res);
+    }
+    done++;
+   }
+   port.postMessage({done,total:optional.size,complete:true});
+  }catch{port.postMessage({error:'Tải chưa đủ. Kiểm tra mạng, dung lượng trống và thư mục vendor rồi thử lại.'});}
+  finally{preparing=false;port.close();}
+ })());
 });
